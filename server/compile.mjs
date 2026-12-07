@@ -1,5 +1,6 @@
 // Compiles sketches to Intel HEX using toolchains installed on this machine.
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -157,8 +158,34 @@ function prototypes(code) {
   return out.join(' ');
 }
 
-/** ESP32-C3: bare-metal RV32IMC build against the bundled runtime in server/esp32c3. */
-async function compileEsp32c3(code, dir) {
+/** The ESP32 chips: what differs between them. The editor reads the same file for the symbols. */
+const ESP32_CHIPS = JSON.parse(readFileSync(join(here, 'esp32c3', 'chips.json'), 'utf8'));
+
+/**
+ * Compiler defines that turn the shared runtime into one chip: its clock, the emulator pin slot of
+ * each GPIO number (a pin's position in the chip's list, -1 if the chip has no such pin), which
+ * slots have an ADC, and the Arduino pin names.
+ */
+export function chipDefines(chip) {
+  const slots = Array.from({ length: Math.max(...chip.gpio) + 1 }, (_, gpio) => chip.gpio.indexOf(gpio));
+  const adcSlots = chip.adc.reduce((mask, gpio) => mask | (1 << chip.gpio.indexOf(gpio)), 0) >>> 0;
+  return [
+    `-DCPU_HZ=${chip.clockHz}UL`,
+    `-DPIN_SLOTS={${slots.join(',')}}`,
+    `-DADC_SLOTS=${adcSlots}UL`,
+    `-DLED_BUILTIN=${chip.led}`,
+    `-DRX=${chip.rx}`,
+    `-DTX=${chip.tx}`,
+    ...chip.adc.map((gpio, i) => `-DA${i}=${gpio}`),
+  ];
+}
+
+/**
+ * An ESP32: bare-metal RV32IMC build against the bundled runtime in server/esp32c3. Every chip of
+ * the family is built this way, whatever processor the real one has, because the firmware only ever
+ * runs on this project's emulator.
+ */
+const compileEsp32 = (chip) => async function (code, dir) {
   const bin = await findRiscvToolchain();
   const runtime = join(here, 'esp32c3');
   const sketch = join(dir, 'sketch.cpp');
@@ -172,6 +199,7 @@ async function compileEsp32c3(code, dir) {
       '-ffreestanding', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', '-fno-use-cxa-atexit',
       '-ffunction-sections', '-fdata-sections', '-nostdlib', '-nostartfiles',
       '-Wl,--gc-sections', '-Wl,--no-relax', '-Wl,--no-warn-rwx-segments',
+      ...chipDefines(chip),
       '-I', runtime,
       '-T', join(runtime, 'link.ld'),
       join(runtime, 'start.S'), join(runtime, 'runtime.cpp'), sketch,
@@ -183,9 +211,12 @@ async function compileEsp32c3(code, dir) {
     throw new Error(e.message.replaceAll(dir + '/', '').replaceAll(runtime + '/', ''));
   }
   return readFirmware(hex);
-}
+};
 
-const COMPILERS = { atmega328p: compileAvr, esp32c3: compileEsp32c3 };
+const COMPILERS = {
+  atmega328p: compileAvr,
+  ...Object.fromEntries(Object.entries(ESP32_CHIPS).map(([id, chip]) => [id, compileEsp32(chip)])),
+};
 
 /**
  * Builds an empty sketch once so the Arduino core is compiled and cached.

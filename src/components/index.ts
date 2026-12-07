@@ -23,7 +23,7 @@ import {
   StripIcon,
 } from './icons';
 import { atmega328p } from './atmega328p';
-import { esp32c3 } from './esp32c3';
+import { esp32c3, esp32c6, esp32h2, esp32s3 } from './esp32c3';
 import { buzzer } from './buzzer';
 import { diode } from './diode';
 import { hc595 } from './hc595';
@@ -51,6 +51,9 @@ import { ws2812Pixel, ws2812Strip } from './ws2812';
 export const builtins = [
   atmega328p,
   esp32c3,
+  esp32c6,
+  esp32h2,
+  esp32s3,
   hc595,
   resistor,
   capacitor,

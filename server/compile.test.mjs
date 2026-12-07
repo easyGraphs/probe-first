@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { checkSketch, fromOwnPage } from './compile.mjs';
+import { checkSketch, chipDefines, fromOwnPage } from './compile.mjs';
+
+describe('ESP32 chip settings', () => {
+  it('gives each GPIO number its slot, and -1 to numbers the chip lacks', () => {
+    const defines = chipDefines({ clockHz: 96000000, gpio: [0, 1, 4, 9], adc: [1, 4], led: 9, rx: 0, tx: 1 });
+    expect(defines).toContain('-DCPU_HZ=96000000UL');
+    expect(defines).toContain('-DPIN_SLOTS={0,1,-1,-1,2,-1,-1,-1,-1,3}');
+    expect(defines).toContain('-DADC_SLOTS=6UL'); // slots 1 and 2
+    expect(defines).toContain('-DA0=1');
+    expect(defines).toContain('-DA1=4');
+    expect(defines).toContain('-DLED_BUILTIN=9');
+  });
+});
 
 describe('compile requests', () => {
   const json = { 'content-type': 'application/json', host: 'localhost:5173' };

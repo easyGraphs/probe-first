@@ -1,4 +1,5 @@
 import { normalizeDesign } from './core/design';
+import { getComponent } from './core/registry';
 import type { Design, Part, Wire } from './core/types';
 import firmware from './examples-firmware.json';
 
@@ -332,6 +333,101 @@ EXAMPLES.push({
     };
   },
 });
+
+/**
+ * The same circuit on each of the other ESP32 chips, on pins of that chip: a pot on an ADC pin,
+ * a PWM-dimmed LED, and an LED that follows a button.
+ */
+function esp32Example(type: string, name: string, pins: { pot: number; fade: number; led: number; button: number }): Example {
+  const sketch = `// ${name} at 3.3 V.
+// The pot on GPIO ${pins.pot} sets the brightness of the LED on GPIO ${pins.fade} (PWM).
+// The LED on GPIO ${pins.led} lights while the button on GPIO ${pins.button} is held.
+const int POT = ${pins.pot};
+const int FADE_LED = ${pins.fade};
+const int LED = ${pins.led};
+const int BUTTON = ${pins.button};
+
+void setup() {
+  pinMode(LED, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+  Serial.begin(115200);
+  Serial.println("${name} ready");
+}
+
+void loop() {
+  int reading = analogRead(POT);          // 0..4095
+  analogWrite(FADE_LED, reading / 16);    // 0..255
+  digitalWrite(LED, digitalRead(BUTTON) == LOW);
+  report(reading);
+  delay(50);
+}
+
+void report(int reading) {
+  static unsigned long last = 0;
+  if (millis() - last < 500) return;
+  last = millis();
+  Serial.print("pot = ");
+  Serial.print(reading * 3.3 / 4095);
+  Serial.println(" V");
+}
+`;
+  return {
+    id: type,
+    name: `${name}: pot, PWM and button`,
+    description: `The ${name} pinout: a pot on an ADC pin, a dimmed LED, and an LED that follows a button.`,
+    sketch,
+    chip: type,
+    build(hex, code) {
+      // Chip at (400, 300): left pins at x=320, right pins at x=480, rows as the chip defines them.
+      const y = (pin: string) => 300 + getComponent(type)!.pins.find((p) => p.id === pin)!.y;
+      const pot = y(`IO${pins.pot}`);
+      const fade = y(`IO${pins.fade}`);
+      const led = y(`IO${pins.led}`);
+      const button = y(`IO${pins.button}`);
+      return {
+        parts: [
+          part('U1', type, 400, 300, { code, hex }),
+          part('V1', 'vcc', 280, y('3V3') - 40, { v: 3.3 }),
+          part('G1', 'gnd', 280, y('GND') + 20),
+          part('RV1', 'pot', 180, pot, { r: 10000, pos: 0.6 }, 1),
+          part('V2', 'vcc', 180, pot - 50, { v: 3.3 }),
+          part('G2', 'gnd', 180, pot + 50),
+          part('TP1', 'probe', 530, fade, { label: 'PWM', color: 0 }),
+          part('R1', 'resistor', 600, fade, { r: 100 }),
+          part('D1', 'led', 670, fade, { color: 'blue' }),
+          part('G3', 'gnd', 730, fade + 20),
+          part('R2', 'resistor', 600, led, { r: 150 }),
+          part('D2', 'led', 670, led, { color: 'green' }),
+          part('G4', 'gnd', 730, led + 20),
+          part('SW1', 'button', 600, button),
+          part('G5', 'gnd', 660, button + 20),
+        ],
+        wires: [
+          wire('V1.p', 'U1.3V3', [[280, y('3V3')]]),
+          wire('U1.GND', 'G1.p', [[280, y('GND')]]),
+          wire('V2.p', 'RV1.a'),
+          wire('RV1.b', 'G2.p'),
+          wire('RV1.w', `U1.IO${pins.pot}`),
+          wire(`U1.IO${pins.fade}`, 'TP1.p'),
+          wire('TP1.p', 'R1.a'),
+          wire('R1.b', 'D1.a'),
+          wire('D1.k', 'G3.p', [[730, fade]]),
+          wire(`U1.IO${pins.led}`, 'R2.a'),
+          wire('R2.b', 'D2.a'),
+          wire('D2.k', 'G4.p', [[730, led]]),
+          wire(`U1.IO${pins.button}`, 'SW1.a'),
+          wire('SW1.b', 'G5.p', [[660, button]]),
+        ],
+      };
+    },
+  };
+}
+
+EXAMPLES.push(
+  esp32Example('esp32c6', 'ESP32-C6', { pot: 6, fade: 15, led: 23, button: 20 }),
+  esp32Example('esp32h2', 'ESP32-H2', { pot: 5, fade: 12, led: 27, button: 22 }),
+  esp32Example('esp32s3', 'ESP32-S3', { pot: 4, fade: 38, led: 48, button: 45 }),
+);
 
 EXAMPLES.push({
   id: 'relay',

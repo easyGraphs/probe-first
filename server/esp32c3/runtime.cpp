@@ -1,9 +1,10 @@
-// Bare-metal Arduino runtime for the emulated ESP32-C3.
+// Bare-metal Arduino runtime for the emulated ESP32 chips (C3, C6, H2, S3).
+// The build passes the chip in as CPU_HZ, PIN_SLOTS and ADC_SLOTS; see chips.json and compile.mjs.
 #include "Arduino.h"
 
 #define REG(addr) (*(volatile uint32_t*)(addr))
 
-// Real ESP32-C3 register addresses.
+// ESP32-C3 register addresses; the emulator uses the same layout for every chip.
 #define UART_FIFO REG(0x60000000)
 #define UART_STATUS REG(0x6000001C)
 #define GPIO_OUT_W1TS REG(0x60004008)
@@ -27,10 +28,15 @@
 #define FUN_WPD (1 << 7)
 #define FUN_WPU (1 << 8)
 #define FUN_IE (1 << 9)
-#define CPU_HZ 160000000UL
 #define TICKS_PER_US 16
+#define CYCLES_PER_US (CPU_HZ / 1000000UL)
 #define PWM_CHANNELS 6
 #define NO_PIN 0xFF
+
+// The emulator has 32 pin slots. This table gives the slot of each GPIO number, or -1 for a
+// number the chip does not bring out.
+static const int8_t pinSlots[] = PIN_SLOTS;
+static inline int slotOf(uint8_t pin) { return pin < sizeof(pinSlots) ? pinSlots[pin] : -1; }
 
 static void toneService();
 
@@ -138,28 +144,34 @@ static void pwmDetach(uint8_t pin) {
 }
 
 void pinMode(uint8_t pin, uint8_t mode) {
-  if (pin > 21) return;
+  int slot = slotOf(pin);
+  if (slot < 0) return;
   pwmDetach(pin);
   uint32_t mux = FUN_IE;
   if (mode == INPUT_PULLUP) mux |= FUN_WPU;
   if (mode == INPUT_PULLDOWN) mux |= FUN_WPD;
-  IO_MUX_PIN(pin) = mux;
-  if (mode == OUTPUT) GPIO_ENABLE_W1TS = 1u << pin;
-  else GPIO_ENABLE_W1TC = 1u << pin;
+  IO_MUX_PIN(slot) = mux;
+  if (mode == OUTPUT) GPIO_ENABLE_W1TS = 1u << slot;
+  else GPIO_ENABLE_W1TC = 1u << slot;
 }
 
 void digitalWrite(uint8_t pin, uint8_t value) {
-  if (pin > 21) return;
+  int slot = slotOf(pin);
+  if (slot < 0) return;
   pwmDetach(pin);
-  if (value) GPIO_OUT_W1TS = 1u << pin;
-  else GPIO_OUT_W1TC = 1u << pin;
+  if (value) GPIO_OUT_W1TS = 1u << slot;
+  else GPIO_OUT_W1TC = 1u << slot;
 }
 
-int digitalRead(uint8_t pin) { return pin > 21 ? 0 : (GPIO_IN >> pin) & 1; }
+int digitalRead(uint8_t pin) {
+  int slot = slotOf(pin);
+  return slot < 0 ? 0 : (GPIO_IN >> slot) & 1;
+}
 
 int analogRead(uint8_t pin) {
-  if (pin > 4) return 0;
-  ADC_START = (1u << 29) | ((uint32_t)pin << 25);
+  int slot = slotOf(pin);
+  if (slot < 0 || !((ADC_SLOTS >> slot) & 1)) return 0;
+  ADC_START = (1u << 29) | ((uint32_t)slot << 24);
   return ADC_DATA & 0xFFF;
 }
 
@@ -168,7 +180,8 @@ void analogWriteFrequency(uint32_t hz) {
 }
 
 void analogWrite(uint8_t pin, int duty) {
-  if (pin > 21) return;
+  int slot = slotOf(pin);
+  if (slot < 0) return;
   if (duty < 0) duty = 0;
   if (duty > 255) duty = 255;
   int channel = -1;
@@ -177,10 +190,10 @@ void analogWrite(uint8_t pin, int duty) {
     for (int ch = 0; ch < PWM_CHANNELS && channel < 0; ch++) if (pwmPin[ch] == NO_PIN) channel = ch;
     if (channel < 0) return;
     pwmPin[channel] = pin;
-    GPIO_ENABLE_W1TS = 1u << pin;
+    GPIO_ENABLE_W1TS = 1u << slot;
     PWM_PERIOD(channel) = pwmPeriod;
     PWM_HIGH(channel) = (uint32_t)((uint64_t)pwmPeriod * duty / 255);
-    PWM_PIN(channel) = pin;
+    PWM_PIN(channel) = slot;
     return;
   }
   // The pin may have been left on another period by tone() or analogWriteFrequency().
@@ -190,7 +203,8 @@ void analogWrite(uint8_t pin, int duty) {
 
 /** Puts `pin` on a PWM channel (its own if it has one) with the given timing, in clock cycles. */
 static void pwmStart(uint8_t pin, uint32_t period, uint32_t high) {
-  if (pin > 21) return;
+  int slot = slotOf(pin);
+  if (slot < 0) return;
   int channel = -1;
   for (int ch = 0; ch < PWM_CHANNELS; ch++) if (pwmPin[ch] == pin) channel = ch;
   for (int ch = 0; ch < PWM_CHANNELS && channel < 0; ch++) if (pwmPin[ch] == NO_PIN) channel = ch;
@@ -199,17 +213,17 @@ static void pwmStart(uint8_t pin, uint32_t period, uint32_t high) {
   PWM_HIGH(channel) = high;
   if (pwmPin[channel] != pin) {
     pwmPin[channel] = pin;
-    GPIO_ENABLE_W1TS = 1u << pin;
-    PWM_PIN(channel) = pin;
+    GPIO_ENABLE_W1TS = 1u << slot;
+    PWM_PIN(channel) = slot;
   }
 }
 
 void pulseOut(uint8_t pin, uint32_t periodUs, uint32_t highUs) {
-  pwmStart(pin, periodUs * TICKS_PER_US * 10, highUs * TICKS_PER_US * 10);
+  pwmStart(pin, periodUs * CYCLES_PER_US, highUs * CYCLES_PER_US);
 }
 
 void noTone(uint8_t pin) {
-  if (pin > 21) return;
+  if (slotOf(pin) < 0) return;
   if (tonePin == pin) tonePin = NO_PIN;
   digitalWrite(pin, LOW);
 }
@@ -356,7 +370,9 @@ void Adafruit_NeoPixel::fill(uint32_t color, uint16_t first, uint16_t n) {
 }
 
 void Adafruit_NeoPixel::show() {
-  PULSE_PIN = pin;
+  int slot = pin < 0 ? -1 : slotOf(pin);
+  if (slot < 0) return;
+  PULSE_PIN = slot;
   for (uint16_t i = 0; i < count; i++) {
     uint8_t r = (rgb[i][0] * (brightness + 1)) >> 8;
     uint8_t g = (rgb[i][1] * (brightness + 1)) >> 8;
