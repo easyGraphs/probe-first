@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the editor or the simulation is wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a simulation bug, give the voltage, current or behaviour you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: >
+        The quickest way is a saved design: use Save in the toolbar and attach the file (zip it if GitHub
+        refuses the extension), or name the bundled example that shows the problem.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where are you running it?
+      options:
+        - The public site
+        - npm run dev
+        - Docker image
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: Chrome 142 on macOS
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshot, the message shown in the editor, errors from the browser console.

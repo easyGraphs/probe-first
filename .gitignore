@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+.scratch
+# deployment settings of one particular cluster
+charts/
+.env
+.env.*
+*.log

@@ -1,0 +1,206 @@
+# Probe First
+
+[![CI](https://github.com/easyGraphs/probe-first/actions/workflows/ci.yml/badge.svg)](https://github.com/easyGraphs/probe-first/actions/workflows/ci.yml)
+
+A browser schematic editor with live mixed-signal simulation. Place a microcontroller, wire its pins to
+other parts, write firmware, and watch the circuit run.
+
+**[Try it in the browser](https://schematic.biibs.stream)**: nothing to install.
+
+![A solar panel charging a Li-ion cell through a TP4056 while the circuit is simulated](docs/solar-charger.png)
+
+Free for personal, educational and other non-commercial use; see [Licence](#licence).
+
+> **This whole project is vibecoded.** The code, the tests and these docs were written by an AI coding
+> agent (Claude Code), directed and reviewed by a human. It is tested, but treat a simulated result as a
+> good hint and not as a datasheet: check anything that matters on real hardware, and please
+> [report](CONTRIBUTING.md#reporting-bugs) what does not match.
+
+## What it does
+
+- **Runs real firmware.** Sketches are written in Arduino C++, compiled to the chip's own machine code and
+  executed instruction by instruction, on an ATmega328P (Arduino Uno) or an ESP32-C3.
+- **Simulates the analog side too.** Node voltages and currents are solved continuously, so ADC readings,
+  RC filters, LED currents and a sagging battery are real numbers, not just HIGH and LOW.
+- **Shows what is going on.** Probes and a scope, an ammeter, moving dashes on wires that carry a signal,
+  and the power each part draws.
+- **Is built from plugins.** Every part, including the microcontrollers, is one self-contained component.
+
+## Parts
+
+More than 40 parts come built in, grouped as in the palette:
+
+| Section | Examples |
+| --- | --- |
+| Microcontrollers | ATmega328P, ESP32-C3 |
+| Chips | 74HC595 shift register |
+| Passive | resistor, capacitor, inductor |
+| Input | buttons and switches, potentiometer, rotary encoder, keypad, joystick |
+| Sensor | light, temperature, distance, motion, humidity |
+| Output | LEDs, addressable LEDs, displays, buzzer, motor, servo, relay |
+| Semiconductors | diodes, transistors, MOSFETs, optocouplers |
+| Power | supply and ground, battery, solar panel, regulator, Li-ion charger |
+| Tools | voltage probe, ammeter, net label, junction |
+
+Open the editor to see them all; each part describes itself in the side panel, and the Examples menu has a
+working circuit for most of them. If the part you need is missing, you can
+[add your own](#adding-a-component): a component is a single file.
+
+## Running
+
+```sh
+npm install
+npm run dev        # editor + compile service on http://localhost:5173
+npm test           # headless simulation tests
+```
+
+"Compile & upload" needs `arduino-cli` with the `arduino:avr` core for the ATmega328P
+(`arduino-cli core install arduino:avr`) and the `esp32:esp32` core for the ESP32-C3 (only its RISC-V
+compiler is used). Without them you can still load a prebuilt `.hex`, and the bundled examples run as they
+ship precompiled (`npm run build:examples` rebuilds them).
+
+### What the ESP32-C3 does and does not emulate
+
+The CPU is a complete RV32IMC core, and GPIO, IO_MUX, UART0 and SYSTIMER sit at the chip's real register
+addresses. Sketches are built against a small bare-metal runtime in `server/esp32c3/` rather than
+ESP-IDF, so:
+
+- **Works**: `pinMode` (incl. pull-up / pull-down), `digitalRead/Write`, `analogRead` (12-bit, GPIO 0-4),
+  `analogWrite` (1 kHz PWM, six pins), `tone` / `noTone`, `delay`, `millis`, `micros`, `Serial`, `shiftOut/In`,
+  `pulseIn`, `map`, `random`, and built-in `Adafruit_NeoPixel`, `LiquidCrystal`, `Servo` and `DHT` drivers.
+- **Not available**: Wi-Fi, Bluetooth, FreeRTOS, interrupts, `String`, and other Arduino libraries. Firmware built
+  with the regular ESP-IDF / Arduino-ESP32 toolchain will not run, because the mask ROM and most peripherals
+  are not modelled. The ADC and PWM use a simplified register interface in place of SAR ADC and LEDC.
+- The classic ESP32 and the S2/S3 use Xtensa processors and are not supported.
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `src/core/` | Plugin contract (`component.ts`), registry, design model, netlist |
+| `src/sim/` | Circuit solver and the co-simulation engine. No part-specific code. |
+| `src/components/` | The built-in parts, one plugin each |
+| `src/ui/` | Editor: canvas, palette, inspector, scope. No part-specific code. |
+| `server/compile.mjs` | `POST /api/compile`, wraps `arduino-cli` |
+
+## Adding a component
+
+A component is one `ComponentDefinition` object passed to `registerComponent()`. It then shows up in the
+palette, can be placed, wired, saved, and simulated, and is included in the power figures and the signal
+animation. The built-in parts are registered in `src/components/index.ts`, in palette order: add yours to
+that list (or call `registerComponent()` from a module of your own that the app imports). No other file
+needs editing.
+
+```tsx
+import type { ComponentDefinition } from '../core/component';
+import { registerComponent } from '../core/registry';
+import { line } from './kit';
+
+export const diode: ComponentDefinition = {
+  type: 'acme/diode',            // unique id stored in saved designs
+  name: 'Diode',
+  category: 'Passive',           // palette group; new names create new groups
+  hint: 'Rectifier diode.',
+  prefix: 'D',
+  pins: [                        // part-local coordinates on the 10 px grid
+    { id: 'a', x: -20, y: 0 },
+    { id: 'k', x: 20, y: 0 },
+  ],
+  box: { x: -10, y: -10, w: 20, h: 20 },
+  defaults: {},
+  params: [],                    // editable fields shown in the inspector
+  Symbol: () => <path d="M-20 0H-7M7 0H20M7 -8V8M-7 -8V8L7 0Z" {...line} />,
+  createDevice: ({ node }) => new DiodeDevice(node('a'), node('k')),
+};
+
+registerComponent(diode);
+```
+
+### The simulation model
+
+`createDevice(ctx)` returns a `SimDevice`. The engine injects what the device needs through `ctx`
+(`node(pin)` for node indices, `part` for params, `serialOut(byte)`), and drives it through these hooks:
+
+| Hook | Purpose |
+| --- | --- |
+| `stamp(c, dt)` | **Required.** Describe the device as conductances `c.G(a, b, g)` and current sources `c.I(a, b, i)`. |
+| `update(c)` | Nonlinear parts: move the linearisation point; return `true` when settled (see `led.tsx`). |
+| `accept(c, dt)` | A time step was accepted: update state such as a capacitor's voltage (see `passive.tsx`). |
+| `digital(c)` | Logic chips: read input voltages with `c.v(node)`, update outputs, return `true` if they changed (see `hc595.tsx`). |
+| `run(seconds)` | Processors: execute firmware, returning early when an output pin changes. |
+| `due()` | Parts that act on their own schedule (a sensor answering, an encoder turning): the time of their next event. The step ends there and `digital` is called (see `sensors.tsx`). |
+| `view(c)` | Publish live data to the `Symbol` and `Panel` (brightness, status). Called once per frame. |
+| `adopt(prev)` | Carry state over when the circuit is rebuilt mid-simulation. |
+| `reset()`, `serialIn(byte)` | Processors: return to power-on state; a byte typed into the serial console. |
+
+Outputs are modelled as a resistance to the chip's own VCC or GND node, so chips work at whatever supply
+voltage they are wired to. Besides `c.G` and `c.I`, `c.transfer(row, col, g)` and `c.out(node, i)` describe
+currents that depend on voltages elsewhere (see `regulator.tsx`).
+
+Rules every model has to follow (they are spelled out on the interfaces in `src/sim/circuit.ts` and
+`src/core/component.ts`):
+
+- **`stamp` must not change the device.** It runs several times per step, and once more to measure power.
+- **The circuit is rebuilt on every edit while simulating**, including each slider step and button press.
+  State survives only if `adopt` copies it, so keep it in few fields and copy all of them.
+- **`digital` must come to rest.** It is repeated until no device reports a change, so a threshold needs
+  hysteresis, and levels remembered for edge detection must be adopted.
+- **`accept` also runs for instant re-solves** with a tiny `dt`: scale whatever you integrate by `dt`.
+- **`node('X')` throws for a pin id that is not in `pins`.** A model that throws pauses the simulation
+  with a message naming the part; a `Symbol` or `Panel` that throws is replaced by a placeholder.
+
+Optional extras on the definition: `interaction` (press / drag / release / click on the canvas, with the
+pointer position in the part's own coordinates), `transient` (params that only describe a held button or a
+deflected stick, reset on paste), `Icon` (palette picture for a large part), `Panel` (custom inspector UI,
+such as the firmware editor), `prepare` (work to do before a run, such as compiling), `valueLabel`,
+`hideLabel`, `labelBeside`, `ground`, `probe`, `net` (a net label's name).
+
+### Adding another microcontroller
+
+`src/components/mcu/` holds what every microcontroller shares: `McuDevice` models the electrical side (pin
+drivers, pull resistors, input thresholds, ADC, power, reset) and `createFirmwarePanel` provides the editor
+and serial monitor. A chip adds three things, as `atmega328p/` and `esp32c3/` do:
+
+1. a `McuCore` (see `mcu/core.ts`): the processor emulator, exposing pin states, inputs, ADC and serial;
+2. a `McuConfig`: pin list, supply range, drive strength, and how to decode its firmware;
+3. a compiler entry in `server/compile.mjs` that turns a sketch into Intel HEX.
+
+## Docker
+
+```bash
+docker build -t probe-first .
+docker run --rm -p 8080:8080 probe-first      # http://localhost:8080
+```
+
+The image contains the built app, the production server (`server/serve.mjs`, also `npm start` after
+`npm run build`) and both sketch compilers. It runs as an unprivileged user and writes only to `/tmp`, so
+the root filesystem can be read-only. The server keeps no state and is configured by environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `8080` | Port for the app, `POST /api/compile`, `/healthz` and `/readyz` |
+| `MAX_COMPILES` | `2` | Sketches compiled at once; up to 20 more wait, then the answer is 503 |
+| `COMPILE_TIMEOUT_MS` | `20000` | Longest one build may run before it is killed |
+
+`/readyz` answers 503 until the compiler cache is warm (10 to 40 seconds after start).
+
+### Hosting it for other people
+
+The compile service runs GCC on whatever sketch it is sent. The server refuses sketches that try to read
+files from the machine, and limits the time, output size and number of builds, but that is a filter and
+not a sandbox. If strangers can reach your instance, also give the container no network access, no
+credentials and a read-only filesystem, and put a rate limit on `/api/compile`. See [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+New components, fixes and examples are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+Probe First is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may
+use, change and share it for any non-commercial purpose, including personal projects, teaching and research.
+Using it in or as a commercial product needs a separate licence from the author.
+
+The AVR processor is emulated by [avr8js](https://github.com/wokwi/avr8js). The Arduino libraries bundled
+for sketches keep their own licences; they and the other third-party work are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

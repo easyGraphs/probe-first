@@ -1,0 +1,71 @@
+name: Image
+
+# Builds the Docker image and compiles a sketch for each chip inside it. Slower than CI,
+# so it only runs when the server, the bundled libraries or the image itself change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - server/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/image.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - server/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: probe-first:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the server as it runs in production
+        run: |
+          docker run -d --name app --read-only --tmpfs /tmp:exec -p 8080:8080 probe-first:ci
+          for i in $(seq 1 90); do
+            if curl -fs http://localhost:8080/readyz > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs app
+          exit 1
+      - name: Compile a sketch for each chip
+        run: |
+          sketch='void setup() { pinMode(2, OUTPUT); }\nvoid loop() { digitalWrite(2, HIGH); delay(100); digitalWrite(2, LOW); delay(100); }'
+          for chip in atmega328p esp32c3; do
+            echo "::group::$chip"
+            curl -s -X POST http://localhost:8080/api/compile \
+              -H 'Content-Type: application/json' \
+              -d "{\"chip\":\"$chip\",\"code\":\"$sketch\"}" > out.json
+            head -c 300 out.json; echo
+            grep -q '"hex":":' out.json
+            echo "::endgroup::"
+          done
+      - name: The page is served
+        run: curl -fs http://localhost:8080/ | grep -q '<div id="root">'
+      - name: Server log
+        if: always()
+        run: docker logs app

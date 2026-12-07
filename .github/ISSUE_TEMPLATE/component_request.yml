@@ -1,0 +1,36 @@
+name: New component
+description: Ask for a part to be added, or say you would like to add it
+labels: [component]
+body:
+  - type: input
+    id: part
+    attributes:
+      label: Part
+      description: Name and, if there is one, the part number.
+      placeholder: INA219 current sensor
+    validations:
+      required: true
+  - type: input
+    id: datasheet
+    attributes:
+      label: Datasheet link
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What should it do in the simulation?
+      description: >
+        Pins, what the user can adjust or click, what it shows while running, and which behaviour matters
+        most (for example "the I2C registers" or "the dropout voltage").
+    validations:
+      required: true
+  - type: textarea
+    id: sketch
+    attributes:
+      label: A sketch or circuit that should work with it
+      description: Which Arduino library would a sketch use to talk to it, if any?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to write this component myself
