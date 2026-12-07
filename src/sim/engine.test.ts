@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import '../components';
 import { normalizeDesign } from '../core/design';
-import { registerComponent } from '../core/registry';
+import { getComponent, registerComponent } from '../core/registry';
 import type { Design } from '../core/types';
 import { loadExample } from '../examples';
 import { Engine } from './engine';
+import { traceStats } from './trace';
 
 const run = (e: Engine, seconds: number) => e.advance(seconds, 60_000);
 const ledCurrent = (e: Engine, id: string) => (e.view(id) as { current: number }).current;
@@ -1302,5 +1303,48 @@ describe('examples', () => {
     });
     run(e, 0.01);
     expect(e.view('U1')).toEqual({ status: 'Supply over 3.6 V' });
+  });
+
+  // The C6, H2 and S3 run on the same emulated processor as the C3; what is checked here is what
+  // differs: their GPIO numbers (the S3's go up to 48), their ADC pins and their clock.
+  it.each([
+    ['esp32c6', 'ESP32-C6', { pot: 6, fade: 15, led: 23, button: 20 }],
+    ['esp32h2', 'ESP32-H2', { pot: 5, fade: 12, led: 27, button: 22 }],
+    ['esp32s3', 'ESP32-S3', { pot: 4, fade: 38, led: 48, button: 45 }],
+  ] as const)('%s: ADC, 1 kHz PWM, pull-up and serial on its own pins', (id, name, pins) => {
+    const design = loadExample(id);
+    const e = new Engine(design);
+    run(e, 1.25);
+    expect(e.view('U1')).toEqual({ status: null });
+    expect(e.serial.get('U1')).toContain(`${name} ready`);
+    // Wiper at 60% from the 3.3 V end: 0.4 * 3.3 V.
+    expect(e.voltage('U1', `IO${pins.pot}`)).toBeCloseTo(1.32, 1);
+    // millis() keeps time at this chip's clock: a report every 500 ms.
+    expect(e.serial.get('U1')!.match(/pot = 1\.3\d V/g)).toHaveLength(2);
+    // analogWrite() is 1 kHz whatever the clock, at 40% duty.
+    const pwm = traceStats(e.traces.get('TP1'), e.time)!;
+    expect(pwm.frequency).toBeCloseTo(1000, -1);
+    expect(pwm.duty).toBeCloseTo(0.4, 1);
+    // Pull-up holds the button input high; its LED is off.
+    expect(e.voltage('U1', `IO${pins.button}`)).toBeGreaterThan(3.2);
+    expect(e.voltage('U1', `IO${pins.led}`)).toBeLessThan(0.1);
+
+    e.load({ ...design, parts: design.parts.map((p) => (p.id === 'SW1' ? { ...p, params: { pressed: true } } : p)) });
+    run(e, 0.2);
+    expect(e.voltage('U1', `IO${pins.button}`)).toBeLessThan(0.1);
+    expect(e.voltage('U1', `IO${pins.led}`)).toBeGreaterThan(2.5);
+    // No other pin of the chip was disturbed: every GPIO but the four in use is still floating low.
+    const used = new Set([pins.pot, pins.fade, pins.led, pins.button].map((n) => `IO${n}`));
+    for (const pin of getComponent(id)!.pins) {
+      if (pin.id.startsWith('IO') && !used.has(pin.id)) expect(Math.abs(e.voltage('U1', pin.id)), pin.id).toBeLessThan(0.01);
+    }
+  });
+
+  it('labels the ADC and serial pins of each chip', () => {
+    const s3 = getComponent('esp32s3')!;
+    expect(s3.pins.find((p) => p.id === 'IO4')!.label).toBe('IO4 A3');
+    expect(s3.pins.find((p) => p.id === 'IO21')!.label).toBe('IO21');
+    expect(s3.pins.find((p) => p.id === 'IO44')!.label).toBe('IO44 RX');
+    expect(getComponent('esp32h2')!.pins.find((p) => p.id === 'IO1')!.label).toBe('IO1 A0');
   });
 });

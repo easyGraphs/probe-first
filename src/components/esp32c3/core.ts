@@ -1,8 +1,12 @@
 /**
- * ESP32-C3 emulator: an RV32IMC processor at 160 MHz with the peripherals a
- * sketch needs.
+ * ESP32 emulator: an RV32IMC processor with the peripherals a sketch needs.
  *
- * GPIO, IO_MUX, UART0 and SYSTIMER sit at the chip's real register addresses.
+ * It was written as an ESP32-C3 and also stands in for the C6, H2 and S3: a sketch is compiled
+ * against the bundled runtime, so it never sees which processor runs it, and the chips differ
+ * here only in clock speed and in which GPIO numbers exist (see server/esp32c3/chips.json).
+ * The emulator knows pins as slots 0..31; the runtime maps a chip's GPIO numbers onto them.
+ *
+ * GPIO, IO_MUX, UART0 and SYSTIMER sit at the ESP32-C3's real register addresses.
  * The ADC, PWM and pulse-train blocks are simplified stand-ins for SAR ADC, LEDC and RMT, and
  * the mask ROM, Wi-Fi/Bluetooth and interrupts are not emulated, so this runs
  * firmware built with the bundled runtime (server/esp32c3), not ESP-IDF images.
@@ -22,15 +26,15 @@ const PWM = 0x60019000;
 const SYSTIMER = 0x60023000;
 const ADC = 0x60040000;
 
-const CLOCK_HZ = 160_000_000;
 /** SYSTIMER counts at 16 MHz. */
-const CYCLES_PER_TICK = CLOCK_HZ / 16_000_000;
-const PIN_COUNT = 22;
+const TIMER_HZ = 16_000_000;
+/** Pin slots: one bit each in the GPIO registers. */
+const PIN_COUNT = 32;
 const PWM_CHANNELS = 6;
 const WFI = 0x10500073;
-/** WS2812 bit timing in clock cycles: 1.25 µs per bit, high for 0.4 µs (0) or 0.8 µs (1). */
-const BIT_CYCLES = 200;
-const BIT_HIGH = [64, 128];
+/** WS2812 bit timing in seconds: 1.25 µs per bit, high for 0.4 µs (0) or 0.8 µs (1). */
+const BIT_SECONDS = 1.25e-6;
+const BIT_HIGH_SECONDS = [0.4e-6, 0.8e-6];
 
 // ---- RV32C: each 16-bit instruction is expanded to its 32-bit equivalent ----
 
@@ -163,8 +167,10 @@ interface PwmChannel {
   next: number;
 }
 
-export class Esp32C3Core implements McuCore {
-  readonly clockHz = CLOCK_HZ;
+export class Esp32Core implements McuCore {
+  private readonly cyclesPerTick: number;
+  private readonly bitCycles: number;
+  private readonly bitHigh: number[];
   fault: string | null = null;
 
   private readonly x = new Int32Array(32);
@@ -187,7 +193,7 @@ export class Esp32C3Core implements McuCore {
   private readonly iomux = new Int32Array(PIN_COUNT);
   private target = 0;
   private timerLatch = 0;
-  private readonly analog = new Float64Array(8);
+  private readonly analog = new Float64Array(PIN_COUNT);
   private analogRef = 3.3;
   private adcResult = 0;
   private readonly rx: number[] = [];
@@ -211,7 +217,10 @@ export class Esp32C3Core implements McuCore {
   private txMask = 0;
   private txLevel = 0;
 
-  constructor(program: Uint8Array, private serialOut: (byte: number) => void) {
+  constructor(program: Uint8Array, private serialOut: (byte: number) => void, readonly clockHz = 160_000_000) {
+    this.cyclesPerTick = clockHz / TIMER_HZ;
+    this.bitCycles = Math.round(BIT_SECONDS * clockHz);
+    this.bitHigh = BIT_HIGH_SECONDS.map((s) => Math.round(s * clockHz));
     this.flash = new Uint8Array(FLASH_SIZE);
     this.flash.set(program.subarray(0, FLASH_SIZE));
     this.flash16 = new Uint16Array(this.flash.buffer);
@@ -477,7 +486,7 @@ export class Esp32C3Core implements McuCore {
         case 0x73:
           if (inst === WFI) {
             // Sleep until the SYSTIMER alarm, as the idle task does on real hardware.
-            const at = this.target * CYCLES_PER_TICK;
+            const at = this.target * this.cyclesPerTick;
             if (at > this.cycles) this.wake = at;
           } else if (f3 === 0) {
             return this.crash('the program stopped');
@@ -550,7 +559,7 @@ export class Esp32C3Core implements McuCore {
   // --------------------------------------------------------- peripherals
 
   private ticks(): number {
-    return Math.floor(this.cycles / CYCLES_PER_TICK);
+    return Math.floor(this.cycles / this.cyclesPerTick);
   }
 
   private readRegister(addr: number): number {
@@ -624,14 +633,14 @@ export class Esp32C3Core implements McuCore {
           this.txStart = this.cycles;
           this.txMask = 1 << this.txPin;
           this.txLevel = this.txMask;
-          this.txNext = this.cycles + BIT_HIGH[(this.txData[0] >> 7) & 1];
+          this.txNext = this.cycles + this.bitHigh[(this.txData[0] >> 7) & 1];
           this.schedule();
           this.changed = true;
         }
         return;
       case ADC + 0x20: {
-        // One-shot conversion, 12 bits across the supply range.
-        const channel = (value >>> 25) & 7;
+        // One-shot conversion, 12 bits across the supply range. The channel is the pin slot.
+        const channel = (value >>> 24) & 31;
         const ratio = this.analogRef > 0 ? this.analog[channel] / this.analogRef : 0;
         this.adcResult = Math.max(0, Math.min(4095, Math.round(ratio * 4095)));
         return;
@@ -706,7 +715,7 @@ export class Esp32C3Core implements McuCore {
     if (this.txNext <= this.cycles) {
       if (this.txLevel) {
         this.txLevel = 0;
-        this.txNext = this.txStart + BIT_CYCLES;
+        this.txNext = this.txStart + this.bitCycles;
         this.changed = true;
       } else if (++this.txBit >= this.txData.length * 8) {
         this.txMask = 0;
@@ -714,9 +723,9 @@ export class Esp32C3Core implements McuCore {
         this.changed = true;
       } else {
         const bit = (this.txData[this.txBit >> 3] >> (7 - (this.txBit & 7))) & 1;
-        this.txStart += BIT_CYCLES;
+        this.txStart += this.bitCycles;
         this.txLevel = this.txMask;
-        this.txNext = this.txStart + BIT_HIGH[bit];
+        this.txNext = this.txStart + this.bitHigh[bit];
         this.changed = true;
       }
     }

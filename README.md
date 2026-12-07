@@ -19,7 +19,7 @@ Free for personal, educational and other non-commercial use; see [Licence](#lice
 ## What it does
 
 - **Runs real firmware.** Sketches are written in Arduino C++, compiled to the chip's own machine code and
-  executed instruction by instruction, on an ATmega328P (Arduino Uno) or an ESP32-C3.
+  executed instruction by instruction, on an ATmega328P (Arduino Uno) or an ESP32 (C3, C6, H2, S3).
 - **Simulates the analog side too.** Node voltages and currents are solved continuously, so ADC readings,
   RC filters, LED currents and a sagging battery are real numbers, not just HIGH and LOW.
 - **Shows what is going on.** Probes and a scope, an ammeter, moving dashes on wires that carry a signal,
@@ -32,7 +32,7 @@ More than 40 parts come built in, grouped as in the palette:
 
 | Section | Examples |
 | --- | --- |
-| Microcontrollers | ATmega328P, ESP32-C3 |
+| Microcontrollers | ATmega328P, ESP32-C3, ESP32-C6, ESP32-H2, ESP32-S3 |
 | Chips | 74HC595 shift register |
 | Passive | resistor, capacitor, inductor |
 | Input | buttons and switches, potentiometer, rotary encoder, keypad, joystick |
@@ -59,19 +59,26 @@ npm test           # headless simulation tests
 compiler is used). Without them you can still load a prebuilt `.hex`, and the bundled examples run as they
 ship precompiled (`npm run build:examples` rebuilds them).
 
-### What the ESP32-C3 does and does not emulate
+### What the ESP32 chips do and do not emulate
 
-The CPU is a complete RV32IMC core, and GPIO, IO_MUX, UART0 and SYSTIMER sit at the chip's real register
-addresses. Sketches are built against a small bare-metal runtime in `server/esp32c3/` rather than
+The CPU is a complete RV32IMC core, and GPIO, IO_MUX, UART0 and SYSTIMER sit at the ESP32-C3's real
+register addresses. Sketches are built against a small bare-metal runtime in `server/esp32c3/` rather than
 ESP-IDF, so:
 
-- **Works**: `pinMode` (incl. pull-up / pull-down), `digitalRead/Write`, `analogRead` (12-bit, GPIO 0-4),
+- **Works**: `pinMode` (incl. pull-up / pull-down), `digitalRead/Write`, `analogRead` (12-bit, on the pins marked A0, A1... on the symbol),
   `analogWrite` (1 kHz PWM, six pins), `tone` / `noTone`, `delay`, `millis`, `micros`, `Serial`, `shiftOut/In`,
   `pulseIn`, `map`, `random`, and built-in `Adafruit_NeoPixel`, `LiquidCrystal`, `Servo` and `DHT` drivers.
 - **Not available**: Wi-Fi, Bluetooth, FreeRTOS, interrupts, `String`, and other Arduino libraries. Firmware built
   with the regular ESP-IDF / Arduino-ESP32 toolchain will not run, because the mask ROM and most peripherals
   are not modelled. The ADC and PWM use a simplified register interface in place of SAR ADC and LEDC.
-- The classic ESP32 and the S2/S3 use Xtensa processors and are not supported.
+- **The C6, H2 and S3 are the same engine with another pinout.** A sketch is compiled for the emulator, not
+  for the real chip, so it never sees which processor runs it. Each chip has its own GPIO numbers, ADC pins,
+  on-board LED pin, clock (160, 96 and 240 MHz) and supply current, all listed in
+  `server/esp32c3/chips.json`. The real S3 has two Xtensa cores; here its sketches run on one RISC-V core.
+  What sets these chips apart in real life (Wi-Fi 6, Thread, Zigbee, USB) is not simulated.
+- On the S3 symbol, GPIO 19 and 20 (USB) and 35 to 37 (used by the memory on most modules) are left out.
+- Adding another ESP32 is one entry in `chips.json`, a line in `src/components/esp32c3/index.tsx` and a
+  line in `src/components/index.ts`.
 
 ## Layout
 

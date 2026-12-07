@@ -54,8 +54,8 @@ jobs:
           exit 1
       - name: Compile a sketch for each chip
         run: |
-          sketch='void setup() { pinMode(2, OUTPUT); }\nvoid loop() { digitalWrite(2, HIGH); delay(100); digitalWrite(2, LOW); delay(100); }'
-          for chip in atmega328p esp32c3; do
+          sketch='void setup() { pinMode(LED_BUILTIN, OUTPUT); }\nvoid loop() { digitalWrite(LED_BUILTIN, HIGH); delay(100); digitalWrite(LED_BUILTIN, LOW); delay(100); }'
+          for chip in atmega328p esp32c3 esp32c6 esp32h2 esp32s3; do
             echo "::group::$chip"
             curl -s -X POST http://localhost:8080/api/compile \
               -H 'Content-Type: application/json' \

@@ -1,5 +1,8 @@
-// Arduino API for the emulated ESP32-C3. A small bare-metal runtime: the usual
+// Arduino API for the emulated ESP32 chips. A small bare-metal runtime: the usual
 // sketch functions, without Wi-Fi, Bluetooth, FreeRTOS, interrupts or String.
+//
+// The build defines what differs between chips (see chips.json and compile.mjs):
+// LED_BUILTIN, RX, TX, and A0, A1... for the ADC-capable pins.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -17,17 +20,7 @@
 #define OCT 8
 #define BIN 2
 #define PI 3.14159265358979
-#define LED_BUILTIN 8
 #define F(text) (text)
-
-// ADC-capable pins
-#define A0 0
-#define A1 1
-#define A2 2
-#define A3 3
-#define A4 4
-#define RX 20
-#define TX 21
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -39,7 +32,7 @@ void loop();
 void pinMode(uint8_t pin, uint8_t mode);
 void digitalWrite(uint8_t pin, uint8_t value);
 int digitalRead(uint8_t pin);
-/** 12-bit reading, 0..4095 across 0..3.3 V. Pins 0-4 only. */
+/** 12-bit reading, 0..4095 across 0..3.3 V. ADC-capable pins only (A0, A1...); 0 on any other. */
 int analogRead(uint8_t pin);
 /** 8-bit PWM at 1 kHz on any pin; up to six pins at once. */
 void analogWrite(uint8_t pin, int duty);
