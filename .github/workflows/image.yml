@@ -20,6 +20,8 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/image.yml
+  # Before the image of a version tag is published (release.yml).
+  workflow_call:
 
 permissions:
   contents: read

@@ -48,6 +48,16 @@ built without changing those folders, open an issue first so we can agree on the
 - Match the style of the code around your change. Comments explain why, not what.
 - A bug fix comes with a test that failed before the fix.
 
+## Releasing (maintainers)
+
+1. Set the new version in `package.json` (`npm version 0.2.0 --no-git-tag-version`) and merge that.
+2. Tag that commit on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The tag starts `.github/workflows/release.yml`. It stops if the tag and `package.json` disagree, tests the
+Docker image, pushes it to `ghcr.io/easygraphs/probe-first` as `0.2.0`, `0.2` and `latest`, and creates
+the GitHub release with generated notes. A tag with a suffix, such as `v0.3.0-rc.1`, is published as a
+pre-release under its own name and does not move `latest`.
+
 ## Reporting bugs
 
 Use the issue templates. For a simulation bug, the fastest route to a fix is a saved design

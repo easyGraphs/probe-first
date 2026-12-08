@@ -7,6 +7,8 @@
 #   docker build -t probe-first .
 #   docker run --rm -p 8080:8080 probe-first
 #
+# Each release is published ready-built for amd64 and arm64 (.github/workflows/release.yml).
+#
 # For a cluster with a different CPU than the build machine:
 #   docker buildx build --platform linux/amd64 -t <registry>/probe-first:<tag> --push .
 
@@ -61,6 +63,8 @@ COPY --from=toolchains /opt/riscv32-esp-elf /opt/riscv32-esp-elf
 WORKDIR /app
 COPY server ./server
 COPY --from=web /app/dist ./dist
+# The image is handed to other people, so the terms it comes under travel with it.
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
 
 # Nothing is written outside /tmp, so the root filesystem can be mounted read-only.
 USER node
