@@ -24,6 +24,8 @@ Free for personal, educational and other non-commercial use; see [Licence](#lice
   RC filters, LED currents and a sagging battery are real numbers, not just HIGH and LOW.
 - **Shows what is going on.** Probes and a scope, an ammeter, moving dashes on wires that carry a signal,
   and the power each part draws.
+- **Works with AI agents.** Run locally, it has an MCP endpoint: an agent builds, runs and measures a
+  circuit in your tab while you watch. See [Agents (MCP)](#agents-mcp).
 - **Is built from plugins.** Every part, including the microcontrollers, is one self-contained component.
 
 ## Parts
@@ -107,6 +109,25 @@ up in Home Assistant.
   `ESPHOME_BRIDGE=1` and publishing port 6053 turn it on, for a server that only you use.
 
 The bridge is `server/esphome.mjs`; the board's behaviour is in `src/components/esphome/`.
+
+### Agents (MCP)
+
+`npm run dev` also serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at
+`http://localhost:5173/mcp`, where an AI agent can build a circuit, write its firmware, run it and measure
+it: in the editor tab you have open, while you watch and edit beside it, or on its own with no browser.
+
+1. Add the endpoint to your agent. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http probe-first http://localhost:5173/mcp
+   ```
+
+2. Press **Connect an agent** in the editor's toolbar, so the agent works on the circuit in that tab.
+3. Ask for something: "add an LED with a resistor to pin D7, blink it and tell me the LED current".
+
+The endpoint answers only the machine it runs on and needs no key. It is not part of the production server
+or the Docker image yet. Other clients, the tools, what the agent can and cannot check, and what to do when
+it does not connect are in [docs/agents.md](docs/agents.md).
 
 ## Layout
 

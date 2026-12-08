@@ -445,6 +445,22 @@ export function duplicateSelection() {
   pasteCount = count;
 }
 
+/** Puts in place a design changed by something other than the pointer (a connected agent). One undo step. */
+export function applyDesign(design: Design) {
+  const had = new Set(get().design.parts.map((p) => p.id));
+  apply(design);
+  const ids = new Set(design.parts.map((p) => p.id));
+  const { selection, fitToken } = get();
+  set({
+    // New parts may have landed outside what is on screen: bring the whole circuit into view.
+    fitToken: design.parts.some((p) => !had.has(p.id)) ? fitToken + 1 : fitToken,
+    selection: {
+      parts: selection.parts.filter((id) => ids.has(id)),
+      wire: design.wires.some((w) => w.id === selection.wire) ? selection.wire : null,
+    },
+  });
+}
+
 /** Replaces the whole design (examples, imports, clear). Undoable. */
 export function replaceDesign(design: Design) {
   if (get().running) stopSimulation();

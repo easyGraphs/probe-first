@@ -1,7 +1,7 @@
 import type { ComponentDefinition } from '../../core/component';
 import { ChipSymbol, Label } from '../kit';
 import { prepareFirmware } from '../mcu/compile';
-import { McuDevice, type McuConfig, type McuView } from '../mcu/device';
+import { McuDevice, mcuLimits, type McuConfig, type McuView } from '../mcu/device';
 import { createFirmwarePanel } from '../mcu/FirmwarePanel';
 import { parseHex } from '../mcu/hex';
 import { AvrCore } from './avr';
@@ -38,6 +38,7 @@ const config: McuConfig = {
   reset: 'RESET',
   minVcc: 2.7,
   maxVcc: 5.6,
+  maxPinAmps: 0.04, // ATmega328P datasheet, absolute maximum DC current per I/O pin
   rOut: 25,
   rPull: 35_000,
   supply: { amps: 0.012, volts: 5 }, // active at 16 MHz
@@ -91,5 +92,7 @@ export const atmega328p: ComponentDefinition = {
   },
   createDevice: (ctx) => new McuDevice(ctx, config),
   prepare: prepareFirmware('atmega328p'),
+  source: () => 'code',
+  limits: mcuLimits(config),
   Panel: createFirmwarePanel({ chip: 'atmega328p', flashBytes: 32256, loadFirmware }),
 };

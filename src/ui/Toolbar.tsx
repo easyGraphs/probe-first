@@ -14,6 +14,8 @@ import {
   useStore,
 } from '../store';
 
+import { AgentLink } from './AgentLink';
+
 const CONTRIBUTE_URL = 'https://github.com/easyGraphs/probe-first/blob/main/CONTRIBUTING.md';
 
 /** The GitHub mark, drawn to sit beside button text. */
@@ -89,6 +91,7 @@ export function Toolbar() {
       )}
       {warning && <span className="warning">{warning}</span>}
       <span className="grow" />
+      <AgentLink />
       <a
         className="contribute"
         href={CONTRIBUTE_URL}
