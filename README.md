@@ -125,8 +125,8 @@ it: in the editor tab you have open, while you watch and edit beside it, or on i
 2. Press **Connect an agent** in the editor's toolbar, so the agent works on the circuit in that tab.
 3. Ask for something: "add an LED with a resistor to pin D7, blink it and tell me the LED current".
 
-The endpoint answers only the machine it runs on and needs no key. It is not part of the production server
-or the Docker image yet. Other clients, the tools, what the agent can and cannot check, and what to do when
+The endpoint answers only the machine it runs on and needs no key. The [Docker image](#docker) has it too,
+on port 8080. Other clients, the tools, what the agent can and cannot check, and what to do when
 it does not connect are in [docs/agents.md](docs/agents.md).
 
 ## Layout
@@ -227,15 +227,18 @@ Each [release](https://github.com/easyGraphs/probe-first/releases) is published 
 for Intel/AMD and ARM (Apple silicon, Raspberry Pi) machines:
 
 ```bash
-docker run --rm -p 8080:8080 ghcr.io/easygraphs/probe-first      # http://localhost:8080
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/easygraphs/probe-first      # http://localhost:8080
 ```
+
+`127.0.0.1:` keeps the port to your own machine. Leave it in unless you mean to share the editor with
+others, and then read [Hosting it for other people](#hosting-it-for-other-people) first.
 
 `ghcr.io/easygraphs/probe-first:0.1.0` pins a version; without a tag you get the latest release. To build
 it from the source instead:
 
 ```bash
 docker build -t probe-first .
-docker run --rm -p 8080:8080 probe-first
+docker run --rm -p 127.0.0.1:8080:8080 probe-first
 ```
 
 The image contains the built app, the production server (`server/serve.mjs`, also `npm start` after
@@ -247,6 +250,7 @@ the root filesystem can be read-only. The server keeps no state and is configure
 | `PORT` | `8080` | Port for the app, `POST /api/compile`, `/healthz` and `/readyz` |
 | `MAX_COMPILES` | `2` | Sketches compiled at once; up to 20 more wait, then the answer is 503 |
 | `COMPILE_TIMEOUT_MS` | `20000` | Longest one build may run before it is killed |
+| `AGENT_ENDPOINT` | `container` in the image, `local` for `npm start` | The [MCP endpoint](#agents-mcp) at `/mcp` and the editor's "Connect an agent". `local`: callers on this machine, told by their address. `container`: callers that name the server `localhost`, because inside a container the address tells nothing. `off`: no endpoint |
 
 `/readyz` answers 503 until the compiler cache is warm (10 to 40 seconds after start).
 
@@ -256,6 +260,10 @@ The compile service runs GCC on whatever sketch it is sent. The server refuses s
 files from the machine, and limits the time, output size and number of builds, but that is a filter and
 not a sandbox. If strangers can reach your instance, also give the container no network access, no
 credentials and a read-only filesystem, and put a rate limit on `/api/compile`. See [SECURITY.md](SECURITY.md).
+
+Set `AGENT_ENDPOINT=off` as well. The agent endpoint has no key: in the image it trusts any caller that
+names the server `localhost`, and a caller on the network can claim that name. It also runs simulations on
+the server, and every agent works in the one editor tab that is connected.
 
 ## Contributing
 

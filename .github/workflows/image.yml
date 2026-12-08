@@ -66,6 +66,22 @@ jobs:
             grep -q '"hex":":' out.json
             echo "::endgroup::"
           done
+      # The simulator runs in the server here, from the bundle the image was built with.
+      - name: An agent builds a circuit and measures it
+        run: |
+          call() { curl -s -X POST http://localhost:8080/mcp -H 'Content-Type: application/json' "$@"; }
+          session=$(call -D - -o /dev/null -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            | tr -d '\r' | awk 'tolower($1) == "mcp-session-id:" { print $2 }')
+          test -n "$session"
+          tool() { call -H "Mcp-Session-Id: $session" -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"; echo; }
+          tool edit '{"operations":[{"op":"add","type":"vcc","id":"V1","params":{"v":5}},{"op":"add","type":"resistor","id":"R1","params":{"r":1000}},{"op":"connect","a":"V1.p","b":"R1.a"},{"op":"add","type":"resistor","id":"R2","params":{"r":1000}},{"op":"connect","a":"R1.b","b":"R2.a"},{"op":"add","type":"gnd","id":"G1"},{"op":"connect","a":"G1.p","b":"R2.b"}]}'
+          tool run '{"seconds":0.01}'
+          tool measure '{"pins":["R2.a"]}' | tee out.json
+          grep -Eq 'R2.a\\":2\.(5|49)' out.json
+      - name: The agent endpoint is closed to callers that reached the server under another name
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/mcp -H 'Host: editor.example' -H 'Content-Type: application/json' -d '{}')
+          test "$status" = 403
       - name: The page is served
         run: curl -fs http://localhost:8080/ | grep -q '<div id="root">'
       - name: Server log
