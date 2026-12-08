@@ -3,13 +3,12 @@ import { buildNetlist, pinKey, type Netlist } from '../core/netlist';
 import { getComponent } from '../core/registry';
 import type { Design, Wire } from '../core/types';
 import { Circuit } from './circuit';
-import { traceStats, type Trace } from './trace';
+import { record, traceStats, type Trace } from './trace';
 
 /** Longest analog time step. Short enough for smooth RC curves and prompt input sampling. */
 const MAX_DT = 0.0005;
 /** Shortest step taken to reach a device's scheduled event. */
 const MIN_DT = 1e-7;
-const MAX_TRACE_POINTS = 24_000;
 const MAX_SERIAL_CHARS = 20_000;
 
 /** Power figures are averages over windows of this length, so PWM reads as a steady value. */
@@ -316,13 +315,7 @@ export class Engine {
       }
     }
     for (const probe of this.probes) {
-      const trace = this.traces.get(probe.id)!;
-      trace.t.push(this.time);
-      trace.v.push(this.circuit.v(probe.node));
-      if (trace.t.length > MAX_TRACE_POINTS) {
-        trace.t.splice(0, MAX_TRACE_POINTS / 4);
-        trace.v.splice(0, MAX_TRACE_POINTS / 4);
-      }
+      record(this.traces.get(probe.id)!, this.time, this.circuit.v(probe.node));
     }
   }
 
