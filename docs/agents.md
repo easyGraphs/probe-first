@@ -4,19 +4,26 @@ Probe First has a [Model Context Protocol](https://modelcontextprotocol.io) endp
 to it can look parts up, build a circuit, write the firmware, run the simulation and measure the result,
 either in the editor tab you have open, while you watch and edit beside it, or on its own with no browser.
 
-It is part of `npm run dev` only. The hosted site and the Docker image do not have it yet.
+You need the editor running on your own machine, from the source or from the Docker image. The hosted site
+does not offer it.
 
 ## Connecting
 
-1. Start the editor on your machine and leave it running:
+1. Start the editor on your machine and leave it running. Either from the source:
 
    ```sh
    npm install
    npm run dev
    ```
 
-   The endpoint is `http://localhost:5173/mcp`. It answers only programs on the same machine, and needs no
-   key.
+   The endpoint is then `http://localhost:5173/mcp`. Or from the Docker image:
+
+   ```sh
+   docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/easygraphs/probe-first
+   ```
+
+   The endpoint is then `http://localhost:8080/mcp`; use that address, with `localhost` in it, in the next
+   step. Either way it answers only programs on the same machine, and needs no key.
 
 2. Add it to your agent.
 
@@ -45,7 +52,7 @@ It is part of `npm run dev` only. The hosted site and the Docker image do not ha
    plain JSON and does not open a stream of its own, so a client that only speaks the older SSE transport
    will not connect.
 
-3. Open http://localhost:5173 and press **Connect an agent** in the toolbar. The button reads "Waiting for
+3. Open the editor (http://localhost:5173, or http://localhost:8080 for Docker) and press **Connect an agent** in the toolbar. The button reads "Waiting for
    an agent" until the agent's first call, and "Agent: …" with the tool's name while it works. Without this
    step the agent still works, on a circuit of its own that the server holds in memory and nobody sees.
 
@@ -101,17 +108,34 @@ list is a hint and not a proof.
 
 - **Connection refused.** The dev server is not running, or runs on another port: Vite picks the next free
   one when 5173 is taken and prints the address it chose.
-- **No "Connect an agent" button.** The page was not served by `npm run dev`. The hosted site and the
-  Docker image do not offer the link.
+- **No "Connect an agent" button.** The server does not offer the link: the hosted site, a server started
+  with `AGENT_ENDPOINT=off`, or `npm start` without `npm run build` before it.
+- **Refused with 403 in Docker.** The server was called under a name other than `localhost` or `127.0.0.1`,
+  for example the machine's network name. Inside a container the caller's address tells nothing, so the
+  endpoint goes by that name.
 - **The agent says the circuit is empty, or is not yours.** No tab is connected. Reloading the page or
   restarting the dev server drops the link; press the button again.
 - **The agent has no Probe First tools.** The server was added after the session started: reconnect it, or
   start a new session.
 - **A request from another machine or from a page of another site is refused.** This is intended.
 
+## Docker and who can reach the endpoint
+
+Run from the source, the endpoint tells callers on your machine by their address. Inside a container
+every caller appears to come from Docker's own network, so the image goes by the name in the request
+instead: `localhost` is let in, any other name is refused, and so is a web page of another site. A program
+elsewhere on your network can claim to be calling `localhost`. That is why the commands here publish the
+port as `-p 127.0.0.1:8080:8080`, which keeps it to your machine. With a plain `-p 8080:8080`, anyone who
+can reach the port can drive the endpoint.
+
+`AGENT_ENDPOINT=off` (`docker run -e AGENT_ENDPOINT=off ...`) removes the endpoint and the button. Use it
+for any server other people reach. In the server the agent's simulations and firmware builds run on that
+machine, and all agents share the one connected tab.
+
 ## Where the code is
 
 The tools are `src/agent/workspace.ts`, the layout `src/agent/layout.ts`, the image
-`src/agent/picture.tsx`, the tab's side `src/agent/tab.ts`. The protocol is `server/mcp.mjs` and the relay
-to the tab `server/agent-link.mjs`. Ratings are the `limits` hook of a component definition
+`src/agent/picture.tsx`, the tab's side `src/agent/tab.ts`. The protocol is `server/mcp.mjs`, the relay
+to the tab `server/agent-link.mjs`, and `server/agent.mjs` puts the two on a server. The production server
+loads the simulator from `dist-server/`, the second output of `npm run build`. Ratings are the `limits` hook of a component definition
 (`src/core/component.ts`). What was decided and what is planned is in [mcp-spec.md](mcp-spec.md).

@@ -2,7 +2,7 @@
 
 Status: agreed in an interview on 2026-12-08. Steps 1 to 4 of the order of work (the headless core, layout
 and the SVG picture, the live link to a tab, then ratings, the run script and `set_firmware`) are built,
-for `npm run dev` only. Of the checks, ratings exist for resistors, LEDs, transistors and microcontrollers
+for `npm run dev`, the production server and the Docker image; hosted pairing (step 5) is not. Of the checks, ratings exist for resistors, LEDs, transistors and microcontrollers
 only, and an output wired to another output is not detected. In the live link, a call
 in flight when the tab closes fails with a message rather than returning a partial result, a hidden tab is
 stepped as fast as it can go instead of in real time (it draws no frames), and every agent session works
@@ -128,9 +128,10 @@ Adding ratings to the component contract is part of this work.
 
 ## Open points
 
-- **Docker and "same machine only".** Inside a container, requests from the host do not come from
-  localhost. The image would have to be run with the port bound to `127.0.0.1`, or the check has to work
-  another way. Needs a decision before the Docker part is built.
+- **Docker and "same machine only".** Decided on 2026-12-09: inside a container, requests from the host
+  do not come from localhost, so the image goes by the name in the request (`localhost`) and is to be run
+  with the port bound to `127.0.0.1`. The endpoint is on by default in the image and switched off with
+  `AGENT_ENDPOINT=off`, which the hosted site's deployment sets. No key.
 - **Several agents on one workspace.** Not asked. Proposal: allowed; operations are already small.
 - **Agents that cannot view SVG.** PNG was set aside to avoid a native image library. Revisit if it
   blocks real use.

@@ -85,7 +85,7 @@ export function createTabLink({ timeoutMs = CALL_TIMEOUT_MS } = {}) {
 }
 
 /** Connect-style middleware for the tab's side of the link, for pages of this server only. */
-export function tabLinkMiddleware(link, { agentDesign = async () => null } = {}) {
+export function tabLinkMiddleware(link, { agentDesign = async () => null, local = isLocal } = {}) {
   return function middleware(req, res, next) {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/agent/')) return next();
@@ -93,7 +93,7 @@ export function tabLinkMiddleware(link, { agentDesign = async () => null } = {})
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (!isLocal(req)) return json(403, { error: 'Only pages of this server, opened on the machine it runs on, can link to an agent.' });
+    if (!local(req)) return json(403, { error: 'Only pages of this server, opened on the machine it runs on, can link to an agent.' });
 
     if (url.pathname === '/api/agent/state' && req.method === 'GET') {
       return agentDesign().then(

@@ -5,7 +5,7 @@
 # ATmega328P, Espressif's RISC-V GCC for the ESP32-C3).
 #
 #   docker build -t probe-first .
-#   docker run --rm -p 8080:8080 probe-first
+#   docker run --rm -p 127.0.0.1:8080:8080 probe-first
 #
 # Each release is published ready-built for amd64 and arm64 (.github/workflows/release.yml).
 #
@@ -63,6 +63,11 @@ COPY --from=toolchains /opt/riscv32-esp-elf /opt/riscv32-esp-elf
 WORKDIR /app
 COPY server ./server
 COPY --from=web /app/dist ./dist
+# The simulator for the agent endpoint (/mcp). A container cannot tell its own machine by address, so
+# the endpoint goes by the name it is called under: publish the port on the machine only
+# (-p 127.0.0.1:8080:8080). AGENT_ENDPOINT=off switches it off, as a server others reach must.
+COPY --from=web /app/dist-server ./dist-server
+ENV AGENT_ENDPOINT=container
 # The image is handed to other people, so the terms it comes under travel with it.
 COPY LICENSE THIRD-PARTY-NOTICES.md ./
 

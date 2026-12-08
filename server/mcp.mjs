@@ -174,9 +174,14 @@ const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 /**
  * True for a request made on this machine by a program, or by a page this server served. The Host
  * check stops a page on another site that has pointed its own name at 127.0.0.1.
+ *
+ * `anyAddress` is for a server inside a container, where every request arrives from the container
+ * network and the address says nothing. What is left is the name the caller used, so the port has
+ * to be published on the machine only (docker run -p 127.0.0.1:8080:8080): a caller elsewhere on
+ * the network can claim any name.
  */
-export function isLocal(req) {
-  if (!LOOPBACK.has(req.socket.remoteAddress ?? '')) return false;
+export function isLocal(req, { anyAddress = false } = {}) {
+  if (!anyAddress && !LOOPBACK.has(req.socket.remoteAddress ?? '')) return false;
   const host = URL.parse(`http://${req.headers.host ?? ''}`);
   if (!host || !LOCAL_NAMES.has(host.hostname)) return false;
   const origin = req.headers.origin;
@@ -288,15 +293,18 @@ export function createMcp({ createWorkspace, version = '0.0.0', link = null }) {
   };
 }
 
-/** Connect-style middleware serving `mcp` (from createMcp) at /mcp, to this machine only. */
-export function mcpMiddleware(mcp) {
+/**
+ * Connect-style middleware serving `mcp` (from createMcp) at /mcp, to this machine only; `local`
+ * decides what counts as that.
+ */
+export function mcpMiddleware(mcp, { local = isLocal } = {}) {
   return function middleware(req, res, next) {
     if (new URL(req.url, 'http://x').pathname !== '/mcp') return next();
     const send = (status, body, headers = {}) => {
       res.writeHead(status, { ...(body && { 'Content-Type': 'application/json' }), ...headers });
       res.end(body ? JSON.stringify(body) : undefined);
     };
-    if (!isLocal(req)) return send(403, { error: 'The MCP endpoint answers only the machine it runs on.' });
+    if (!local(req)) return send(403, { error: 'The MCP endpoint answers only the machine it runs on.' });
     const sessionId = req.headers['mcp-session-id'];
     if (req.method === 'DELETE') return send(mcp.end(sessionId) ? 200 : 404);
     // GET would open a stream for messages from the server; there are none.

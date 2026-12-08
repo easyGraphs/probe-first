@@ -2,10 +2,8 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 // @ts-ignore - plain JS module shared with the example build script
 import { compileMiddleware, compileSketch } from './server/compile.mjs';
-// @ts-ignore - plain JS module
-import { createMcp, mcpMiddleware } from './server/mcp.mjs';
-// @ts-ignore - plain JS module
-import { createTabLink, tabLinkMiddleware } from './server/agent-link.mjs';
+// @ts-ignore - plain JS module shared with the production server
+import { agentMiddleware } from './server/agent.mjs';
 // @ts-ignore - plain JS module shared with the production server
 import { esphomeMiddleware } from './server/esphome.mjs';
 
@@ -36,28 +34,26 @@ function esphomeBridge(): Plugin {
 }
 
 /**
- * Serves /mcp, where an AI agent builds, runs and measures circuits; see server/mcp.mjs. The
+ * Serves /mcp, where an AI agent builds, runs and measures circuits; see server/agent.mjs. The
  * simulator is this project's TypeScript, loaded through Vite, so it is the code being worked on.
  */
 function agentEndpoint(): Plugin {
   return {
     name: 'agent-endpoint',
     configureServer(server) {
-      const link = createTabLink();
-      const mcp = createMcp({
-        link,
-        async createWorkspace() {
-          const core = await server.ssrLoadModule('/src/agent/index.ts');
-          core.setCompiler(compileSketch);
-          return new core.Workspace();
-        },
-      });
-      server.middlewares.use(mcpMiddleware(mcp));
-      server.middlewares.use(tabLinkMiddleware(link, { agentDesign: () => mcp.latestDesign() }));
+      server.middlewares.use(
+        agentMiddleware({ loadCore: () => server.ssrLoadModule('/src/agent/index.ts'), compile: compileSketch }),
+      );
     },
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [react(), arduinoCompiler(), esphomeBridge(), agentEndpoint()],
-});
+  // The second build (npm run build): the simulator and the agent's tools as one file the
+  // production server loads. Everything is bundled in, since the Docker image has no node_modules.
+  ...(isSsrBuild && {
+    ssr: { noExternal: true },
+    build: { outDir: 'dist-server', emptyOutDir: true, copyPublicDir: false },
+  }),
+}));

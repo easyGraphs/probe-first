@@ -131,4 +131,16 @@ describe('MCP endpoint', () => {
     expect(isLocal(req('127.0.0.1', { host: 'evil.example:5173', origin: 'http://evil.example:5173' }))).toBe(false);
     expect(isLocal(req('127.0.0.1', {}))).toBe(false);
   });
+
+  it('in a container goes by the name the caller used, whatever the address', () => {
+    const req = (remoteAddress, headers) => ({ socket: { remoteAddress }, headers });
+    const inContainer = { anyAddress: true };
+    // The machine itself, seen through the container network.
+    expect(isLocal(req('172.17.0.1', { host: 'localhost:8080' }), inContainer)).toBe(true);
+    expect(isLocal(req('172.17.0.1', { host: 'localhost:8080', origin: 'http://localhost:8080' }), inContainer)).toBe(true);
+    // Reached under a public name, as the hosted site is.
+    expect(isLocal(req('10.42.0.7', { host: 'editor.example' }), inContainer)).toBe(false);
+    expect(isLocal(req('172.17.0.1', { host: 'localhost:8080', origin: 'https://evil.example' }), inContainer)).toBe(false);
+    expect(isLocal(req('172.17.0.1', {}), inContainer)).toBe(false);
+  });
 });

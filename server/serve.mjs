@@ -4,19 +4,36 @@
 //   COMPILE_TIMEOUT_MS  longest one build may run before it is killed (default 20000)
 //   ESPHOME_BRIDGE=1    let a Home Assistant on the network reach simulated ESPHome boards (ports 6053 and up).
 //                       For a server only you use: every visitor's devices would share those ports.
-import { createReadStream } from 'node:fs';
+//   AGENT_ENDPOINT      the MCP endpoint for AI agents (/mcp) and the editor's "Connect an agent":
+//                       local (default), container or off; see agent.mjs. For a server only you use:
+//                       it runs simulations on this machine and every agent works in the one linked tab.
+import { createReadStream, existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { compileMiddleware, warmUp } from './compile.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { agentMiddleware, agentMode } from './agent.mjs';
+import { compileMiddleware, compileSketch, warmUp } from './compile.mjs';
 import { esphomeMiddleware } from './esphome.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..', 'dist');
 const port = Number(process.env.PORT) || 8080;
 const maxCompiles = Math.max(1, Number(process.env.MAX_COMPILES) || 2);
 const MAX_WAITING = 20;
 const esphome = process.env.ESPHOME_BRIDGE === '1' ? esphomeMiddleware() : null;
+
+// The simulator and the agent's tools, built by the second step of `npm run build`.
+const agentCore = join(here, '..', 'dist-server', 'index.js');
+const agentAsked = agentMode(process.env.AGENT_ENDPOINT);
+const agent = existsSync(agentCore)
+  ? agentMiddleware({ mode: agentAsked, loadCore: () => import(pathToFileURL(agentCore).href), compile: compileSketch })
+  : null;
+console.log(
+  agent
+    ? `agent endpoint on (${agentAsked}): /mcp`
+    : `agent endpoint off${agentAsked === 'off' ? '' : ': dist-server/ is missing, run "npm run build"'}`,
+);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -87,6 +104,8 @@ const server = createServer(async (req, res) => {
       compile(req, res);
     } else if (esphome && path.startsWith('/api/esphome/')) {
       esphome(req, res, () => res.writeHead(404).end());
+    } else if (agent && (path === '/mcp' || path.startsWith('/api/agent/'))) {
+      agent(req, res, () => res.writeHead(404).end());
     } else if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
     } else if (!(await sendFile(req, res, path === '/' ? '/index.html' : path))) {
