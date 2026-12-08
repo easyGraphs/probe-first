@@ -223,9 +223,19 @@ and serial monitor. A chip adds three things, as `atmega328p/` and `esp32c3/` do
 
 ## Docker
 
+Each [release](https://github.com/easyGraphs/probe-first/releases) is published as a ready-built image,
+for Intel/AMD and ARM (Apple silicon, Raspberry Pi) machines:
+
+```bash
+docker run --rm -p 8080:8080 ghcr.io/easygraphs/probe-first      # http://localhost:8080
+```
+
+`ghcr.io/easygraphs/probe-first:0.1.0` pins a version; without a tag you get the latest release. To build
+it from the source instead:
+
 ```bash
 docker build -t probe-first .
-docker run --rm -p 8080:8080 probe-first      # http://localhost:8080
+docker run --rm -p 8080:8080 probe-first
 ```
 
 The image contains the built app, the production server (`server/serve.mjs`, also `npm start` after
