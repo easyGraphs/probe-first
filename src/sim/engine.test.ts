@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import '../components';
+import { setLinkFactory, type Description, type Link } from '../components/esphome/link';
 import { normalizeDesign } from '../core/design';
 import { getComponent, registerComponent } from '../core/registry';
 import type { Design } from '../core/types';
@@ -1346,5 +1347,294 @@ describe('examples', () => {
     expect(s3.pins.find((p) => p.id === 'IO21')!.label).toBe('IO21');
     expect(s3.pins.find((p) => p.id === 'IO44')!.label).toBe('IO44 RX');
     expect(getComponent('esp32h2')!.pins.find((p) => p.id === 'IO1')!.label).toBe('IO1 A0');
+  });
+});
+
+describe('ESPHome board', () => {
+  /** Stands in for the Home Assistant bridge: records what the device reports and can send it commands. */
+  function fakeBridge() {
+    const published: Description[] = [];
+    const link: Link = { publish: (d) => published.push(d), alive() {}, onCommand: null };
+    setLinkFactory(() => link);
+    return { link, published, states: () => published.at(-1)!.states as Record<string, any> };
+  }
+  afterEach(() => setLinkFactory(null));
+
+  it('boots from its YAML and describes its entities', () => {
+    const { published } = fakeBridge();
+    const e = new Engine(loadExample('esphome'));
+    run(e, 0.01);
+    expect(e.view('U1')).toEqual({ status: null });
+    expect(published[0]).toMatchObject({ name: 'sim-esp32c3', model: 'ESP32-C3' });
+    expect(published[0].entities.map((x) => [x.type, x.id])).toEqual([
+      ['switch', 'led'],
+      ['binary_sensor', 'button'],
+      ['sensor', 'level'],
+      ['light', 'lamp'],
+    ]);
+    expect(e.serial.get('U1')).toMatch(/sim-esp32c3: 4 entities/);
+  });
+
+  it('switches a pin on a command and holds it', () => {
+    const { link, states } = fakeBridge();
+    const e = new Engine(loadExample('esphome'));
+    run(e, 0.01);
+    expect(e.voltage('U1', 'IO8')).toBeLessThan(0.05);
+    link.onCommand!({ id: 'led', state: true });
+    run(e, 0.01);
+    expect(e.voltage('U1', 'IO8')).toBeGreaterThan(2);
+    expect(ledCurrent(e, 'D2')).toBeGreaterThan(0.002);
+    expect(states().led).toBe(true);
+    link.onCommand!({ id: 'led', state: false });
+    run(e, 0.01);
+    expect(e.voltage('U1', 'IO8')).toBeLessThan(0.05);
+  });
+
+  it('dims a light with PWM at the gamma-corrected duty cycle', () => {
+    const { link, states } = fakeBridge();
+    const e = new Engine(loadExample('esphome'));
+    run(e, 0.01);
+    link.onCommand!({ id: 'lamp', state: true, brightness: 0.5 });
+    run(e, 0.1);
+    const pwm = traceStats(e.traces.get('TP1'), e.time)!;
+    expect(pwm.frequency).toBeCloseTo(1000, -1);
+    expect(pwm.duty).toBeCloseTo(Math.pow(0.5, 2.8), 2);
+    expect(states().lamp).toEqual({ state: true, brightness: 0.5 });
+    link.onCommand!({ id: 'lamp', brightness: 1 });
+    run(e, 0.01);
+    expect(e.voltage('U1', 'IO5')).toBeGreaterThan(2); // full brightness is a steady level
+  });
+
+  it('reports a button through its pull-up and a voltage on its ADC pin', () => {
+    const { states } = fakeBridge();
+    const design = loadExample('esphome');
+    const e = new Engine(design);
+    run(e, 0.01);
+    expect(e.voltage('U1', 'IO10')).toBeGreaterThan(3); // INPUT_PULLUP
+    expect(states().button).toBe(false); // inverted: released is off
+    expect(states().level).toBeNull(); // no reading yet
+    run(e, 0.6);
+    expect(states().level).toBeCloseTo(e.voltage('U1', 'IO0'), 3);
+    expect(e.serial.get('U1')).toMatch(/'Level': \d\.\d\d V/);
+
+    design.parts.find((p) => p.id === 'SW1')!.params.pressed = true;
+    e.load(design);
+    run(e, 0.01);
+    expect(states().button).toBe(true);
+  });
+
+  it('does not run a configuration with a mistake in it', () => {
+    fakeBridge();
+    const design = loadExample('esphome');
+    design.parts.find((p) => p.id === 'U1')!.params.yamlLive = 'esphome:\n  name: x\nswitch:\n  - platform: gpio\n    name: A\n    pin: GPIO99';
+    const e = new Engine(design);
+    run(e, 0.01);
+    expect(e.view('U1')).toEqual({ status: 'No firmware' });
+  });
+});
+
+/** Builds a design from part and wire shorthand: ['R1', 'resistor', { r: 100 }] and 'R1.a V1.p'. */
+function sketchDesign(parts: [string, string, Record<string, any>?][], wires: string[]): Design {
+  return {
+    parts: parts.map(([id, type, params]) => ({ id, type, x: 0, y: 0, rot: 0, params: { ...getComponent(type)!.defaults, ...params } })),
+    wires: wires.map((w, i) => {
+      const [a, b] = w.split(' ').map((end) => ({ part: end.split('.')[0], pin: end.split('.')[1] }));
+      return { id: `w${i}`, a, b, pts: [] };
+    }),
+  };
+}
+
+describe('IR2104 gate driver', () => {
+  /** A half bridge on 12 V with a bootstrap diode and capacitor, loaded with 100 Ω to ground. */
+  const bridge = (input: number, shutdown = 5, vcc = 12) =>
+    sketchDesign(
+      [
+        ['V', 'vcc', { v: vcc }],
+        ['VIN', 'vcc', { v: input }],
+        ['VSD', 'vcc', { v: shutdown }],
+        ['G', 'gnd'],
+        ['U', 'ir2104'],
+        ['D', 'diode'],
+        ['C', 'capacitor', { c: 1e-7 }],
+        ['QH', 'nmos'],
+        ['QL', 'nmos'],
+        ['R', 'resistor', { r: 100 }],
+      ],
+      [
+        'V.p U.VCC', 'U.COM G.p', 'VIN.p U.IN', 'VSD.p U.SD',
+        'V.p D.a', 'D.k U.VB', 'U.VB C.a', 'C.b U.VS',
+        'V.p QH.D', 'QH.S U.VS', 'U.HO QH.G',
+        'U.VS QL.D', 'QL.S G.p', 'U.LO QL.G',
+        'U.VS R.a', 'R.b G.p',
+      ],
+    );
+  const gate = (e: Engine, q: string) => e.voltage(q, 'G') - e.voltage(q, 'S');
+
+  it('turns the lower MOSFET on with IN low and charges the bootstrap capacitor', () => {
+    const e = new Engine(bridge(0));
+    run(e, 0.001);
+    expect(gate(e, 'QL')).toBeCloseTo(12, 1);
+    expect(gate(e, 'QH')).toBeCloseTo(0, 2);
+    expect(e.voltage('U', 'VS')).toBeLessThan(0.05);
+    expect(e.voltage('U', 'VB')).toBeGreaterThan(11); // 12 V less the diode
+    expect(e.view('U')).toEqual({ status: null });
+  });
+
+  it('drives the upper gate above the supply from the bootstrap capacitor', () => {
+    const e = new Engine(bridge(0));
+    run(e, 0.001);
+    e.load(bridge(5));
+    run(e, 0.0001);
+    expect(gate(e, 'QL')).toBeCloseTo(0, 2);
+    expect(e.voltage('U', 'VS')).toBeGreaterThan(11.9); // output at the rail
+    expect(e.voltage('U', 'HO')).toBeGreaterThan(22); // gate a capacitor's charge above it
+    expect(gate(e, 'QH')).toBeGreaterThan(10);
+  });
+
+  it('leaves both MOSFETs off for the dead time between one and the other', () => {
+    const e = new Engine(bridge(0));
+    run(e, 0.001);
+    e.load(bridge(5));
+    run(e, 200e-9);
+    expect(gate(e, 'QL')).toBeLessThan(0.1);
+    expect(gate(e, 'QH')).toBeLessThan(0.1);
+    run(e, 600e-9);
+    expect(gate(e, 'QH')).toBeGreaterThan(10);
+    // And the same on the way back.
+    e.load(bridge(0));
+    run(e, 200e-9);
+    expect(gate(e, 'QL')).toBeLessThan(0.1);
+    expect(gate(e, 'QH')).toBeLessThan(0.1);
+    run(e, 600e-9);
+    expect(gate(e, 'QL')).toBeGreaterThan(10);
+  });
+
+  it('accepts 3.3 V logic and keeps its state between the thresholds', () => {
+    const e = new Engine(bridge(3.3));
+    run(e, 0.001);
+    expect(gate(e, 'QL')).toBeLessThan(0.1); // high side selected
+    e.load(bridge(2)); // neither high nor low: no change
+    run(e, 0.0001);
+    expect(gate(e, 'QL')).toBeLessThan(0.1);
+    e.load(bridge(0.5));
+    run(e, 0.0001);
+    expect(gate(e, 'QL')).toBeGreaterThan(10);
+  });
+
+  it('switches both off when shut down, with SD left open, and below its supply threshold', () => {
+    let e = new Engine(bridge(5, 0));
+    run(e, 0.001);
+    expect([gate(e, 'QH'), gate(e, 'QL')].every((v) => v < 0.1)).toBe(true);
+    expect(e.view('U')).toEqual({ status: 'Shut down' });
+
+    const open = bridge(0);
+    open.wires = open.wires.filter((w) => w.a.part !== 'VSD');
+    e = new Engine(open);
+    run(e, 0.001);
+    expect(gate(e, 'QL')).toBeLessThan(0.1);
+
+    e = new Engine(bridge(0, 5, 8)); // never reached 8.9 V
+    run(e, 0.001);
+    expect(gate(e, 'QL')).toBeLessThan(0.1);
+    expect(e.view('U')).toEqual({ status: 'VCC under 8.9 V' });
+    e.load(bridge(0, 5, 12));
+    run(e, 0.001);
+    e.load(bridge(0, 5, 8.5)); // above the 8.2 V it drops out at
+    run(e, 0.001);
+    expect(gate(e, 'QL')).toBeGreaterThan(8);
+  });
+});
+
+describe('L298 motor driver', () => {
+  /** Bridge A on 12 V with a 12 Ω load between its outputs and a 0.5 Ω current-sense resistor. */
+  const driver = (in1: number, in2: number, enable = 5, logic = 5) =>
+    sketchDesign(
+      [
+        ['V', 'vcc', { v: 12 }],
+        ['V5', 'vcc', { v: logic }],
+        ['V1', 'vcc', { v: in1 }],
+        ['V2', 'vcc', { v: in2 }],
+        ['VE', 'vcc', { v: enable }],
+        ['G', 'gnd'],
+        ['U', 'l298'],
+        ['R', 'resistor', { r: 12 }],
+        ['RS', 'resistor', { r: 0.5 }],
+      ],
+      [
+        'V.p U.VS', 'V5.p U.VSS', 'U.GND G.p', 'V1.p U.IN1', 'V2.p U.IN2', 'VE.p U.ENA',
+        'U.OUT1 R.a', 'R.b U.OUT2', 'U.SENSA RS.a', 'RS.b G.p', 'U.SENSB G.p',
+      ],
+    );
+  const across = (e: Engine) => e.voltage('U', 'OUT1') - e.voltage('U', 'OUT2');
+
+  it('drives the load one way or the other, losing the saturation voltage of both transistors', () => {
+    let e = new Engine(driver(5, 0));
+    run(e, 0.001);
+    const amps = across(e) / 12;
+    expect(amps).toBeCloseTo((12 - 2 * 0.7) / (12 + 0.65 + 0.5 + 0.5), 2);
+    // Datasheet: total drop between 1.8 V and 3.2 V at 1 A.
+    const drop = 12 - across(e) - e.voltage('U', 'SENSA');
+    expect(drop).toBeGreaterThan(1.8);
+    expect(drop).toBeLessThan(3.2);
+    expect(e.voltage('U', 'SENSA')).toBeCloseTo(amps * 0.5, 3); // the load current, measured
+
+    e = new Engine(driver(0, 5));
+    run(e, 0.001);
+    expect(across(e)).toBeCloseTo(-amps * 12, 3);
+  });
+
+  it('brakes with both inputs alike and lets go when disabled', () => {
+    let e = new Engine(driver(5, 5));
+    run(e, 0.001);
+    expect(across(e)).toBeCloseTo(0, 6);
+    expect(e.voltage('U', 'OUT1')).toBeCloseTo(11.3, 2);
+
+    e = new Engine(driver(0, 0));
+    run(e, 0.001);
+    expect(across(e)).toBeCloseTo(0, 6);
+
+    e = new Engine(driver(5, 0, 0));
+    run(e, 0.001);
+    expect(across(e)).toBeCloseTo(0, 6);
+    expect(e.voltage('U', 'SENSA')).toBeCloseTo(0, 6);
+  });
+
+  it('does nothing without its logic supply, and reads 3.3 V inputs as high', () => {
+    let e = new Engine(driver(5, 0, 5, 0));
+    run(e, 0.001);
+    expect(across(e)).toBeCloseTo(0, 6);
+    expect(e.view('U')).toEqual({ status: 'No 5 V on VSS' });
+
+    e = new Engine(driver(3.3, 0, 3.3));
+    run(e, 0.001);
+    expect(across(e)).toBeGreaterThan(8);
+  });
+
+  it('runs a motor forwards and backwards', () => {
+    const design = driver(5, 0);
+    Object.assign(design.parts.find((p) => p.id === 'R')!, { type: 'motor', params: { v: 12, rpm: 6000, stall: 1 } });
+    const e = new Engine(design);
+    run(e, 0.5);
+    const forward = (e.view('R') as { rpm: number }).rpm;
+    expect(forward).toBeGreaterThan(4000);
+    design.parts.find((p) => p.id === 'V1')!.params.v = 0;
+    design.parts.find((p) => p.id === 'V2')!.params.v = 5;
+    e.load(design);
+    run(e, 0.5);
+    expect((e.view('R') as { rpm: number }).rpm).toBeCloseTo(-forward, -2);
+  });
+});
+
+describe('Schottky diode part', () => {
+  it('is placed as a Schottky and drops about 0.3 V', () => {
+    const e = new Engine(
+      sketchDesign(
+        [['V', 'vcc', { v: 5 }], ['R', 'resistor', { r: 430 }], ['D', 'schottky'], ['G', 'gnd']],
+        ['V.p R.a', 'R.b D.a', 'D.k G.p'],
+      ),
+    );
+    run(e, 0.001);
+    expect(getComponent('schottky')!.defaults.kind).toBe('schottky');
+    expect(e.voltage('D', 'a')).toBeCloseTo(0.3, 1);
   });
 });

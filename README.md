@@ -33,7 +33,7 @@ More than 40 parts come built in, grouped as in the palette:
 | Section | Examples |
 | --- | --- |
 | Microcontrollers | ATmega328P, ESP32-C3, ESP32-C6, ESP32-H2, ESP32-S3 |
-| Chips | 74HC595 shift register |
+| Chips | 74HC595 shift register, IR2104 MOSFET driver, L298 motor driver |
 | Passive | resistor, capacitor, inductor |
 | Input | buttons and switches, potentiometer, rotary encoder, keypad, joystick |
 | Sensor | light, temperature, distance, motion, humidity |
@@ -79,6 +79,34 @@ ESP-IDF, so:
 - On the S3 symbol, GPIO 19 and 20 (USB) and 35 to 37 (used by the memory on most modules) are left out.
 - Adding another ESP32 is one entry in `chips.json`, a line in `src/components/esp32c3/index.tsx` and a
   line in `src/components/index.ts`.
+
+### ESPHome and Home Assistant
+
+The ESP32-C3, C6 and S3 have a **Firmware** setting: an Arduino sketch, or an ESPHome YAML configuration.
+With ESPHome nothing is compiled. The board does what the configured components would do with its pins:
+
+- **Simulated**: `switch` (gpio), `binary_sensor` (gpio, with pull-ups and `inverted`), `sensor` (adc, with
+  `update_interval` and the `multiply` and `offset` filters), `output` (gpio, ledc) and `light` (binary,
+  monochromatic, with gamma correction).
+- **Skipped**, and listed under the editor: every other component and platform. `wifi`, `api`, `ota` and
+  `logger` are accepted and ignored. There are no lambdas or automations.
+
+Run the editor on your own machine (`npm run dev`) and a simulated board is also a real device to a
+**Home Assistant on the same network**: press Simulate, and it listens on port 6053 with ESPHome's native
+API. A switch flipped in Home Assistant lights the LED on the canvas; a button pressed on the canvas shows
+up in Home Assistant.
+
+- On macOS the device announces itself, and Home Assistant offers it under *Settings → Devices & services*.
+  Elsewhere add it by hand: *Add integration → ESPHome*, the address of your machine, port 6053.
+- The connection is not encrypted and needs no key. Anyone on the network can connect; all they reach is
+  the simulation.
+- A second board with another `esphome: name:` takes port 6054, and so on. One browser tab at a time can
+  simulate a given name.
+- The device is online while the simulation runs. Stopping it unplugs the device.
+- The hosted demo has no bridge: there the board only simulates. The Docker image has it switched off;
+  `ESPHOME_BRIDGE=1` and publishing port 6053 turn it on, for a server that only you use.
+
+The bridge is `server/esphome.mjs`; the board's behaviour is in `src/components/esphome/`.
 
 ## Layout
 

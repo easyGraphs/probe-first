@@ -127,7 +127,7 @@ const DIGITS = ['D1', 'D2', 'D3', 'D4'];
 
 export const sevenSegment4: ComponentDefinition = {
   type: 'sevenseg4',
-  name: '7-segment display, 4 digits',
+  name: '4 digits display',
   category: 'Output',
   hint: 'Four digits sharing the segment pins, each with its own common pin (D1-D4). Show one digit at a time and switch quickly between them.',
   prefix: 'DS',

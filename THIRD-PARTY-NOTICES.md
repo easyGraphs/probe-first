@@ -35,6 +35,7 @@ Installed by `npm install`, not stored in this repository. The ones shipped in t
 | Package | Licence | Source |
 | --- | --- | --- |
 | avr8js | MIT | https://github.com/wokwi/avr8js |
+| yaml | ISC | https://github.com/eemeli/yaml |
 | react, react-dom | MIT | https://github.com/facebook/react |
 | zustand | MIT | https://github.com/pmndrs/zustand |
 

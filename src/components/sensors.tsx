@@ -169,7 +169,7 @@ const RANGER_PINS = ['VCC', 'TRIG', 'ECHO', 'GND'];
 
 export const hcsr04: ComponentDefinition = {
   type: 'hcsr04',
-  name: 'Ultrasonic ranger HC-SR04',
+  name: 'Ultrasonic HC-SR04',
   category: 'Sensor',
   hint: 'Distance sensor: pulse TRIG high for 10 µs, then time how long ECHO stays high (58 µs per centimetre). Set the distance to the obstacle with the slider; past 400 cm nothing comes back. Needs 5 V.',
   prefix: 'US',
@@ -307,7 +307,7 @@ const DHT_PINS = ['VCC', 'DATA', 'GND'];
 
 export const dht22: ComponentDefinition = {
   type: 'dht22',
-  name: 'DHT22 temperature / humidity',
+  name: 'DHT22',
   category: 'Sensor',
   hint: 'Digital temperature and humidity sensor (AM2302) on one data wire, read with the DHT library. Set the temperature and humidity with the sliders. The data pull-up is built in, as on the sensor modules.',
   prefix: 'TH',

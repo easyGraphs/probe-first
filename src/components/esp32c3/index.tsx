@@ -8,7 +8,9 @@
  * firmware always agree on the pins.
  */
 import chips from '../../../server/esp32c3/chips.json';
-import type { ComponentDefinition } from '../../core/component';
+import type { ComponentDefinition, PinDef } from '../../core/component';
+import type { Part } from '../../core/types';
+import { esphomeFirmware } from '../esphome';
 import { ChipSymbol, Label } from '../kit';
 import { prepareFirmware } from '../mcu/compile';
 import { McuDevice, type McuConfig, type McuView } from '../mcu/device';
@@ -48,7 +50,21 @@ const ABOUT: Record<ChipId, string> = {
 
 const PITCH = 20;
 
-function esp32(id: ChipId): ComponentDefinition {
+/**
+ * Chips that can be configured with ESPHome instead of a sketch, with the pins of the starting
+ * configuration: LED, button, ADC, PWM. The H2 has no Wi-Fi, so ESPHome's Home Assistant API does
+ * not run on it.
+ */
+const ESPHOME: Partial<Record<ChipId, [number, number, number, number]>> = {
+  esp32c3: [8, 10, 0, 5],
+  esp32c6: [8, 10, 0, 5],
+  esp32s3: [48, 0, 4, 5],
+};
+const ARDUINO = 'Arduino';
+const ESPHOME_NAME = 'ESPHome';
+
+/** The board as a part: its pins, outline and electrical data, whatever firmware runs on it. */
+function esp32Board(id: ChipId) {
   const chip = chips[id];
   // A pin's slot in the emulator is its position in the chip's GPIO list; the runtime uses the same table.
   const slot = (gpio: number) => chip.gpio.indexOf(gpio);
@@ -63,7 +79,7 @@ function esp32(id: ChipId): ComponentDefinition {
   const top = 10 - (gndRow * PITCH) / 2;
   const bottom = top + gndRow * PITCH;
 
-  const config: McuConfig = {
+  const electrical: Omit<McuConfig, 'loadFirmware' | 'createCore'> = {
     io: chip.gpio.map((n) => ({ id: `IO${n}`, index: slot(n), adc: adcIndex(n) >= 0 ? slot(n) : undefined })),
     vcc: '3V3',
     gnd: 'GND',
@@ -73,28 +89,56 @@ function esp32(id: ChipId): ComponentDefinition {
     rOut: 30,
     rPull: 45_000,
     supply: { amps: chip.amps, volts: 3.3 }, // CPU running, radio off
+  };
+  const pins: PinDef[] = [
+    { id: '3V3', label: '3V3', x: -80, y: top },
+    { id: 'EN', label: 'EN', x: -80, y: top + 2 * PITCH },
+    ...left.map((n, i) => ({ id: `IO${n}`, label: label(n), x: -80, y: top + (4 + i) * PITCH })),
+    { id: 'GND', label: 'GND', x: -80, y: bottom },
+    ...right.map((n, i) => ({ id: `IO${n}`, label: label(n), x: 80, y: top + i * PITCH })),
+  ];
+  return { chip, electrical, pins, box: { x: -60, y: top - 40, w: 120, h: bottom - top + 80 }, bottom };
+}
+
+function esp32(id: ChipId): ComponentDefinition {
+  const { chip, electrical, pins, box, bottom } = esp32Board(id);
+  const config: McuConfig = {
+    ...electrical,
     loadFirmware,
     createCore: (program, serialOut) => new Esp32Core(program, serialOut, chip.clockHz),
   };
+
+  const sample = ESPHOME[id];
+  const esphome = sample ? esphomeFirmware(id, chip, electrical, sample) : null;
+  const runsEsphome = (part: Part) => !!esphome && part.params.framework === ESPHOME_NAME;
+  const ArduinoPanel = createFirmwarePanel({
+    chip: id,
+    flashBytes: FLASH_SIZE,
+    loadFirmware,
+    note: 'Runs on 3.3 V. Supports the core Arduino functions and Serial; no Wi-Fi, Bluetooth, interrupts, String or libraries.',
+  });
+  const arduinoPrepare = prepareFirmware(id);
+  const EsphomePanel = esphome?.Panel ?? ArduinoPanel;
 
   const def: ComponentDefinition = {
     type: id,
     name: chip.name,
     category: 'Microcontrollers',
-    hint: ABOUT[id],
+    hint: ABOUT[id] + (esphome ? ' Firmware is an Arduino sketch or an ESPHome configuration.' : ''),
     prefix: 'U',
-    pins: [
-      { id: '3V3', label: '3V3', x: -80, y: top },
-      { id: 'EN', label: 'EN', x: -80, y: top + 2 * PITCH },
-      ...left.map((n, i) => ({ id: `IO${n}`, label: label(n), x: -80, y: top + (4 + i) * PITCH })),
-      { id: 'GND', label: 'GND', x: -80, y: bottom },
-      ...right.map((n, i) => ({ id: `IO${n}`, label: label(n), x: 80, y: top + i * PITCH })),
-    ],
-    box: { x: -60, y: top - 40, w: 120, h: bottom - top + 80 },
-    defaults: { code: blink(chip.name, chip.led), hex: '' },
-    params: [],
+    pins,
+    box,
+    defaults: { ...(esphome && { framework: ARDUINO, ...esphome.defaults }), code: blink(chip.name, chip.led), hex: '' },
+    params: esphome ? [{ key: 'framework', label: 'Firmware', kind: 'select', options: [ARDUINO, ESPHOME_NAME] }] : [],
+    valueLabel: (part) => (runsEsphome(part) ? ESPHOME_NAME : ''),
     Symbol: ({ part, live }) => {
-      const status = live ? (live as McuView).status : part.params.hex ? null : 'No firmware';
+      const status = runsEsphome(part)
+        ? live && ((live as McuView).status === 'No firmware' ? 'Configuration not valid' : (live as McuView).status)
+        : live
+          ? (live as McuView).status
+          : part.params.hex
+            ? null
+            : 'No firmware';
       return (
         <ChipSymbol def={def} part={part}>
           {(live || status) && (
@@ -105,14 +149,9 @@ function esp32(id: ChipId): ComponentDefinition {
         </ChipSymbol>
       );
     },
-    createDevice: (ctx) => new McuDevice(ctx, config),
-    prepare: prepareFirmware(id),
-    Panel: createFirmwarePanel({
-      chip: id,
-      flashBytes: FLASH_SIZE,
-      loadFirmware,
-      note: 'Runs on 3.3 V. Supports the core Arduino functions and Serial; no Wi-Fi, Bluetooth, interrupts, String or libraries.',
-    }),
+    createDevice: (ctx) => new McuDevice(ctx, runsEsphome(ctx.part) ? esphome!.config : config),
+    prepare: (part) => (runsEsphome(part) ? esphome!.prepare(part) : arduinoPrepare(part)),
+    Panel: (props) => (runsEsphome(props.part) ? <EsphomePanel {...props} /> : <ArduinoPanel {...props} />),
   };
   return def;
 }

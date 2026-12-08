@@ -429,6 +429,25 @@ EXAMPLES.push(
   esp32Example('esp32s3', 'ESP32-S3', { pot: 4, fade: 38, led: 48, button: 45 }),
 );
 
+// The same circuit again, on a board configured with ESPHome YAML: nothing to compile, so no sketch.
+{
+  const type = 'esp32c3';
+  const circuit = esp32Example(type, 'ESPHome', { pot: 0, fade: 5, led: 8, button: 10 });
+  EXAMPLES.push({
+    id: 'esphome',
+    name: 'ESPHome device for Home Assistant',
+    description:
+      'An ESP32-C3 configured with ESPHome YAML: a switch, a dimmable light, a button and a voltage sensor. Run the editor on your own machine and Home Assistant finds it as a real ESPHome device.',
+    sketch: '',
+    build() {
+      const { code, yaml } = getComponent(type)!.defaults;
+      const design = circuit.build('', code);
+      Object.assign(design.parts.find((p) => p.id === 'U1')!.params, { framework: 'ESPHome', yaml, yamlLive: yaml });
+      return design;
+    },
+  });
+}
+
 EXAMPLES.push({
   id: 'relay',
   name: 'Relay with a flyback diode',
