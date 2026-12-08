@@ -6,6 +6,7 @@ import { getComponent } from './core/registry';
 import type { Design, Part, PinRef, Pt, Rot, Wire } from './core/types';
 import { loadExample } from './examples';
 import { Engine, type Trace } from './sim/engine';
+import { HISTORY_SECONDS, tail } from './sim/trace';
 import { routeSegments, wirePoints } from './ui/wires';
 
 /** Any number of parts, or a single wire. */
@@ -129,9 +130,6 @@ export async function startSimulation() {
 
 export const dismissNotice = () => set({ notice: null });
 
-/** How much scope history stays on screen after the simulation stops. */
-const SCOPE_KEEP_SECONDS = 5;
-
 export interface ScopeData {
   time: number;
   traces: Map<string, Trace>;
@@ -146,13 +144,9 @@ export const getScopeData = (): ScopeData | null =>
 
 export function stopSimulation() {
   if (engine) {
-    const from = engine.time - SCOPE_KEEP_SECONDS;
+    const from = engine.time - HISTORY_SECONDS;
     const traces = new Map<string, Trace>();
-    for (const [id, trace] of engine.traces) {
-      // Keep one sample before the cut so the trace starts at the window's edge.
-      const first = Math.max(0, trace.t.findIndex((t) => t >= from) - 1);
-      traces.set(id, { t: trace.t.slice(first), v: trace.v.slice(first) });
-    }
+    for (const [id, trace] of engine.traces) traces.set(id, tail(trace, from));
     lastRun = { time: engine.time, traces, live: false };
   }
   engine = null;
@@ -443,6 +437,22 @@ export function duplicateSelection() {
   pasteParts();
   clipboard = saved;
   pasteCount = count;
+}
+
+/** Puts in place a design changed by something other than the pointer (a connected agent). One undo step. */
+export function applyDesign(design: Design) {
+  const had = new Set(get().design.parts.map((p) => p.id));
+  apply(design);
+  const ids = new Set(design.parts.map((p) => p.id));
+  const { selection, fitToken } = get();
+  set({
+    // New parts may have landed outside what is on screen: bring the whole circuit into view.
+    fitToken: design.parts.some((p) => !had.has(p.id)) ? fitToken + 1 : fitToken,
+    selection: {
+      parts: selection.parts.filter((id) => ids.has(id)),
+      wire: design.wires.some((w) => w.id === selection.wire) ? selection.wire : null,
+    },
+  });
 }
 
 /** Replaces the whole design (examples, imports, clear). Undoable. */

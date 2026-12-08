@@ -58,8 +58,10 @@ long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long seed);
 
-template <class T, class U> constexpr auto min(T a, U b) -> decltype(a < b ? a : b) { return a < b ? a : b; }
-template <class T, class U> constexpr auto max(T a, U b) -> decltype(a > b ? a : b) { return a > b ? a : b; }
+// The result type is taken from values, not from a and b: for two arguments of one type,
+// decltype(a < b ? a : b) is a reference, and the function would return one to its own argument.
+template <class T, class U> constexpr auto min(T a, U b) -> decltype(false ? T() : U()) { return a < b ? a : b; }
+template <class T, class U> constexpr auto max(T a, U b) -> decltype(false ? T() : U()) { return a > b ? a : b; }
 template <class T> constexpr T abs(T v) { return v < 0 ? -v : v; }
 #define constrain(v, lo, hi) ((v) < (lo) ? (lo) : ((v) > (hi) ? (hi) : (v)))
 #define bitRead(value, bit) (((value) >> (bit)) & 1)

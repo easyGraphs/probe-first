@@ -1205,7 +1205,7 @@ describe('WS2812', () => {
   it('ESP32-C3 drives three chained pixels, each passing data to the next', () => {
     const e = new Engine(loadExample('esp32c3-neopixel'));
     run(e, 0.1);
-    expect(e.view('U1')).toEqual({ status: null });
+    expect(e.view('U1')).toMatchObject({ status: null });
     expect([colors(e, 'LED1')[0], colors(e, 'LED2')[0], colors(e, 'LED3')[0]]).toEqual([0xff0000, 0x00ff00, 0x0000ff]);
     run(e, 0.3);
     expect([colors(e, 'LED1')[0], colors(e, 'LED2')[0], colors(e, 'LED3')[0]]).toEqual([0x00ff00, 0x0000ff, 0xff0000]);
@@ -1272,7 +1272,7 @@ describe('examples', () => {
     const design = loadExample('esp32c3');
     const e = new Engine(design);
     run(e, 0.6);
-    expect(e.view('U1')).toEqual({ status: null });
+    expect(e.view('U1')).toMatchObject({ status: null });
     expect(e.serial.get('U1')).toContain('ESP32-C3 ready');
     // Wiper at 60% from the 3.3 V end: 0.4 * 3.3 V.
     expect(e.voltage('U1', 'IO2')).toBeCloseTo(1.32, 1);
@@ -1316,7 +1316,7 @@ describe('examples', () => {
     const design = loadExample(id);
     const e = new Engine(design);
     run(e, 1.25);
-    expect(e.view('U1')).toEqual({ status: null });
+    expect(e.view('U1')).toMatchObject({ status: null });
     expect(e.serial.get('U1')).toContain(`${name} ready`);
     // Wiper at 60% from the 3.3 V end: 0.4 * 3.3 V.
     expect(e.voltage('U1', `IO${pins.pot}`)).toBeCloseTo(1.32, 1);
@@ -1364,7 +1364,7 @@ describe('ESPHome board', () => {
     const { published } = fakeBridge();
     const e = new Engine(loadExample('esphome'));
     run(e, 0.01);
-    expect(e.view('U1')).toEqual({ status: null });
+    expect(e.view('U1')).toMatchObject({ status: null });
     expect(published[0]).toMatchObject({ name: 'sim-esp32c3', model: 'ESP32-C3' });
     expect(published[0].entities.map((x) => [x.type, x.id])).toEqual([
       ['switch', 'led'],

@@ -10,6 +10,7 @@ export const LED_COLORS: Record<string, { vf: number; css: string }> = {
   white: { vf: 3.1, css: '#f4f7ff' },
 };
 const NVT = 0.05;
+/** Absolute maximum continuous current of the usual 5 mm indicator LED. */
 const MAX_CURRENT = 0.03;
 
 export interface LedView {
@@ -110,6 +111,10 @@ export const led: ComponentDefinition = {
     );
   },
   createDevice: ({ part, node }) => new LedDevice(node('a'), node('k'), part.params.color),
+  limits: (_part, { view }) => {
+    const current = (view as LedView | undefined)?.current ?? 0;
+    return current > MAX_CURRENT ? [{ what: 'current', value: current, rated: MAX_CURRENT, unit: 'A' }] : [];
+  },
 };
 
 interface RgbView {
@@ -193,4 +198,8 @@ export const rgbLed: ComponentDefinition = {
     );
   },
   createDevice: ({ part, node }) => new RgbLed([node('R'), node('G'), node('B')], node('COM'), part.params.common === 'anode'),
+  limits: (_part, { view }) =>
+    ((view as RgbView | undefined)?.currents ?? []).flatMap((current, i) =>
+      current > MAX_CURRENT ? [{ what: `current in the ${RGB[i]} LED`, value: current, rated: MAX_CURRENT, unit: 'A' }] : [],
+    ),
 };

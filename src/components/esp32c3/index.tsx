@@ -13,7 +13,7 @@ import type { Part } from '../../core/types';
 import { esphomeFirmware } from '../esphome';
 import { ChipSymbol, Label } from '../kit';
 import { prepareFirmware } from '../mcu/compile';
-import { McuDevice, type McuConfig, type McuView } from '../mcu/device';
+import { McuDevice, mcuLimits, type McuConfig, type McuView } from '../mcu/device';
 import { createFirmwarePanel } from '../mcu/FirmwarePanel';
 import { parseHex } from '../mcu/hex';
 import { Esp32Core, FLASH_BASE, FLASH_SIZE } from './core';
@@ -86,6 +86,7 @@ function esp32Board(id: ChipId) {
     reset: 'EN',
     minVcc: 2.7,
     maxVcc: 3.6,
+    maxPinAmps: 0.04, // ESP32-C3 datasheet: source current of a pin at the strongest drive setting
     rOut: 30,
     rPull: 45_000,
     supply: { amps: chip.amps, volts: 3.3 }, // CPU running, radio off
@@ -151,6 +152,8 @@ function esp32(id: ChipId): ComponentDefinition {
     },
     createDevice: (ctx) => new McuDevice(ctx, runsEsphome(ctx.part) ? esphome!.config : config),
     prepare: (part) => (runsEsphome(part) ? esphome!.prepare(part) : arduinoPrepare(part)),
+    source: (part) => (runsEsphome(part) ? 'yaml' : 'code'),
+    limits: mcuLimits(electrical),
     Panel: (props) => (runsEsphome(props.part) ? <EsphomePanel {...props} /> : <ArduinoPanel {...props} />),
   };
   return def;

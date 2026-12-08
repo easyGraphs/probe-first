@@ -40,9 +40,12 @@ export function Scope() {
     let vMin = 0;
     if (data) {
       for (const probe of shown) {
-        for (const v of data.traces.get(probe.id)?.v ?? []) {
-          if (v > vMax) vMax = v;
-          if (v < vMin) vMin = v;
+        const trace = data.traces.get(probe.id);
+        for (const part of [trace?.old?.v, trace?.v]) {
+          for (const v of part ?? []) {
+            if (v > vMax) vMax = v;
+            if (v < vMin) vMin = v;
+          }
         }
       }
     }
@@ -72,20 +75,27 @@ export function Scope() {
     for (const probe of shown) {
       const trace = data.traces.get(probe.id);
       if (!trace || !trace.t.length) continue;
-      // Binary search for the first sample inside the window.
-      let lo = 0;
-      let hi = trace.t.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (trace.t[mid] < t0) lo = mid + 1;
-        else hi = mid;
-      }
       g.strokeStyle = TRACE_COLORS[(probe.params.color ?? 0) % TRACE_COLORS.length];
       g.lineWidth = 1.5;
       g.beginPath();
-      const first = Math.max(0, lo - 1);
-      g.moveTo(Math.max(pad.l, xOf(trace.t[first])), yOf(trace.v[first]));
-      for (let i = first + 1; i < trace.t.length; i++) g.lineTo(xOf(trace.t[i]), yOf(trace.v[i]));
+      // The thinned-out record comes first, where the window reaches back past the full one.
+      const parts = trace.old?.t.length && trace.t[0] > t0 ? [trace.old, trace] : [trace];
+      let drawing = false;
+      for (const part of parts) {
+        // Binary search for the first sample inside the window; the one before it starts the line.
+        let lo = 0;
+        let hi = part.t.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (part.t[mid] < t0) lo = mid + 1;
+          else hi = mid;
+        }
+        for (let i = Math.max(0, lo - 1); i < part.t.length; i++) {
+          if (drawing) g.lineTo(xOf(part.t[i]), yOf(part.v[i]));
+          else g.moveTo(Math.max(pad.l, xOf(part.t[i])), yOf(part.v[i]));
+          drawing = true;
+        }
+      }
       g.lineTo(xOf(t1), yOf(trace.v[trace.v.length - 1]));
       g.stroke();
     }

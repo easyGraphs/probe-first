@@ -1,4 +1,4 @@
-import type { DeviceContext, SimDevice } from '../../core/component';
+import type { ComponentDefinition, DeviceContext, Exceeded, SimDevice } from '../../core/component';
 import type { Circuit } from '../../sim/circuit';
 import { PinState, type McuCore } from './core';
 
@@ -12,6 +12,8 @@ export interface McuConfig {
   minVcc: number;
   /** Above this the chip refuses to run, as the real one would be damaged. */
   maxVcc: number;
+  /** The most one pin may source or sink, in amps: the datasheet's absolute maximum. */
+  maxPinAmps: number;
   /** Output driver resistance and internal pull resistor, in ohms. */
   rOut: number;
   rPull: number;
@@ -27,6 +29,28 @@ export interface McuConfig {
 export interface McuView {
   /** Why the chip is not executing, or null when it is. */
   status: string | null;
+  /** The output pin that carried the most current since the last view, if any pin drove a load. */
+  pin?: { id: string; amps: number };
+}
+
+/** The limits of a chip described by `config`: supply, current per pin, voltage on its pins. */
+export function mcuLimits(config: Pick<McuConfig, 'io' | 'vcc' | 'gnd' | 'minVcc' | 'maxVcc' | 'maxPinAmps'>): NonNullable<ComponentDefinition['limits']> {
+  return (_part, now) => {
+    const out: Exceeded[] = [];
+    const gnd = now.voltage(config.gnd);
+    const supply = now.voltage(config.vcc) - gnd;
+    if (supply > config.maxVcc) out.push({ what: 'supply voltage', value: supply, rated: config.maxVcc, unit: 'V' });
+    const pin = (now.view as McuView | undefined)?.pin;
+    if (pin && pin.amps > config.maxPinAmps) out.push({ what: `current at pin ${pin.id}`, value: pin.amps, rated: config.maxPinAmps, unit: 'A' });
+    // A pin above the supply conducts through the chip's protection diode: 5 V into a 3.3 V chip.
+    if (supply > config.minVcc) {
+      for (const io of config.io) {
+        const volts = now.voltage(io.id) - gnd;
+        if (volts > supply + 0.5) out.push({ what: `voltage at pin ${io.id}`, value: volts, rated: supply + 0.5, unit: 'V' });
+      }
+    }
+    return out;
+  };
 }
 
 // Circuits are rebuilt on every edit; avoid re-decoding the same firmware each time.
@@ -60,6 +84,8 @@ export class McuDevice implements SimDevice {
   private drive: PinState[];
   private level: (boolean | undefined)[];
   private status: string | null = 'No power';
+  private peakAmps = 0;
+  private peakPin = 0;
 
   constructor(private ctx: DeviceContext, private config: McuConfig) {
     this.firmware = ctx.part.params[config.firmwareParam ?? 'hex'] || '';
@@ -109,8 +135,26 @@ export class McuDevice implements SimDevice {
     this.core?.serialWrite(byte);
   }
 
+  /** Remembers the hardest-driven pin, for the chip's current rating. */
+  accept(c: Circuit) {
+    if (!this.core) return;
+    const vcc = c.v(this.nVcc);
+    const gnd = c.v(this.nGnd);
+    for (let i = 0; i < this.nodes.length; i++) {
+      const drive = this.drive[i];
+      if (drive !== PinState.High && drive !== PinState.Low) continue;
+      const amps = Math.abs((drive === PinState.High ? vcc : gnd) - c.v(this.nodes[i])) / this.config.rOut;
+      if (amps > this.peakAmps) {
+        this.peakAmps = amps;
+        this.peakPin = i;
+      }
+    }
+  }
+
   view(): McuView {
-    return { status: this.core?.fault ? `Crashed: ${this.core.fault}` : this.status };
+    const pin = this.peakAmps > 0 ? { id: this.config.io[this.peakPin].id, amps: this.peakAmps } : undefined;
+    this.peakAmps = 0;
+    return { status: this.core?.fault ? `Crashed: ${this.core.fault}` : this.status, ...(pin && { pin }) };
   }
 
   digital(c: Circuit): boolean {

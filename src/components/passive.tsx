@@ -24,6 +24,8 @@ export const resistor: ComponentDefinition = {
     const g = 1 / Math.max(Number(part.params.r) || 0, 1e-3);
     return { stamp: (c) => c.G(a, b, g) };
   },
+  // The common through-hole resistor is a quarter-watt part.
+  limits: (_part, { watts }) => (watts !== undefined && watts > 0.25 ? [{ what: 'power', value: watts, rated: 0.25, unit: 'W' }] : []),
 };
 
 class CapacitorDevice implements SimDevice {

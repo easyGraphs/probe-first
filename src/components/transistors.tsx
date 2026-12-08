@@ -18,6 +18,12 @@ function limitJunction(v: number, old: number, vt: number, vcrit: number): numbe
   return v;
 }
 
+/** A small-signal transistor in a TO-92 case is limited by the heat it can shed, in watts. */
+const overPower =
+  (rated: number): ComponentDefinition['limits'] =>
+  (_part, { watts }) =>
+    watts !== undefined && watts > rated ? [{ what: 'power', value: watts, rated, unit: 'W' }] : [];
+
 // ------------------------------------------------------------------ BJT
 
 const BJT_IS = 1e-14;
@@ -117,6 +123,7 @@ function bjt(type: string, name: string, polarity: 1 | -1, hint: string, arrow: 
     ),
     createDevice: ({ part, node }) =>
       new Bjt(node('B'), node('C'), node('E'), polarity, Math.max(1, Number(part.params.beta) || 200)),
+    limits: overPower(0.5), // BC547 / BC557 in TO-92
   };
 }
 
@@ -267,6 +274,7 @@ function mosfet(type: string, name: string, polarity: 1 | -1, hint: string, arro
         Math.abs(Number(part.params.vth) || 0),
         Math.max(1e-6, Number(part.params.k) || 1),
       ),
+    limits: overPower(0.4), // 2N7000 in TO-92
   };
 }
 

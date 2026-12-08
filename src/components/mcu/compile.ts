@@ -1,7 +1,19 @@
 import type { Part } from '../../core/types';
 
+type Compiler = (code: string, chip: string) => Promise<string>;
+let override: Compiler | null = null;
+
+/**
+ * Replaces the compile service, for where there is no page to call it from: the server itself runs
+ * simulations for agents and has the compiler at hand. Pass null to restore the service.
+ */
+export function setCompiler(compiler: Compiler | null) {
+  override = compiler;
+}
+
 /** Sends a sketch to the dev server's compile service and returns the firmware as Intel HEX. */
 export async function compileSketch(code: string, chip: string): Promise<string> {
+  if (override) return override(code, chip);
   let res: Response;
   try {
     res = await fetch('/api/compile', {

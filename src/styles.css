@@ -171,6 +171,36 @@ input[type='range'] {
   outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
+/* "Connect an agent": lit while an agent may change this tab's circuit. */
+button.agent-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+button.agent-on i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+button.agent-off {
+  border-color: var(--warn);
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.agent-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn);
+  white-space: nowrap;
+}
+
 .brand {
   font-size: 14px;
   letter-spacing: 0.02em;

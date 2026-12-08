@@ -109,6 +109,25 @@ export interface Interaction {
   click?(part: Part, running: boolean, at: { x: number; y: number }): Record<string, any> | null;
 }
 
+/** A rating of a part that the running circuit goes beyond, e.g. 45 mA through an LED rated for 30 mA. */
+export interface Exceeded {
+  /** What is too much, in a few words: "current", "power", "voltage at pin IO4". */
+  what: string;
+  value: number;
+  rated: number;
+  /** SI unit of both numbers: "A", "W", "V". */
+  unit: string;
+}
+
+/** What a part can look at to judge whether it is within its ratings. */
+export interface LimitProbe {
+  /** The device's latest view(), if it has one. */
+  view: unknown;
+  voltage(pin: string): number;
+  /** Power the part dissipates, averaged over the engine's last measuring window; undefined before the first. */
+  watts: number | undefined;
+}
+
 export interface ComponentDefinition {
   /** Unique id stored in saved designs. Namespace third-party parts, e.g. "acme/ne555". */
   type: string;
@@ -157,6 +176,17 @@ export interface ComponentDefinition {
    * params patch to apply, or null. A rejection is shown to the user.
    */
   prepare?(part: Part): Promise<Record<string, any> | null>;
+  /**
+   * The key in `params` of the text that `prepare` builds: a sketch, a configuration. It lets
+   * firmware be replaced without knowing how this part stores it.
+   */
+  source?(part: Part): string;
+  /**
+   * The ratings of the real part that the running circuit exceeds right now; empty when it is
+   * within them. The model itself carries on regardless: nothing burns out here, so this is the
+   * only place where "works in the simulator, dies on the bench" can be said.
+   */
+  limits?(part: Part, now: LimitProbe): Exceeded[];
   interaction?: Interaction;
   /** Extra inspector UI shown when the part is selected. */
   Panel?: ComponentType<PanelProps>;
