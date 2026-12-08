@@ -25,8 +25,10 @@ import {
 import { atmega328p } from './atmega328p';
 import { esp32c3, esp32c6, esp32h2, esp32s3 } from './esp32c3';
 import { buzzer } from './buzzer';
-import { diode } from './diode';
+import { diode, schottky } from './diode';
 import { hc595 } from './hc595';
+import { ir2104 } from './gatedriver';
+import { l298 } from './motordriver';
 import { button, toggle } from './inputs';
 import { lcd1602 } from './lcd1602';
 import { led, rgbLed } from './led';
@@ -55,6 +57,8 @@ export const builtins = [
   esp32h2,
   esp32s3,
   hc595,
+  ir2104,
+  l298,
   resistor,
   capacitor,
   inductor,
@@ -86,6 +90,7 @@ export const builtins = [
   relaySpdt,
   relayDpdt,
   diode,
+  schottky,
   npn,
   pnp,
   nmos,

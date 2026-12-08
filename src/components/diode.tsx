@@ -104,3 +104,12 @@ export const diode: ComponentDefinition = {
     return new DiodeDevice(node('a'), node('k'), kind.nvt, kind.vf, vz);
   },
 };
+
+/** The same diode, placed as a Schottky: a palette entry of its own, since it is asked for by name. */
+export const schottky: ComponentDefinition = {
+  ...diode,
+  type: 'schottky',
+  name: 'Schottky Diode',
+  hint: 'Diode with a low forward drop, about 0.3 V: for flyback diodes on motor drivers, bootstrap supplies and reverse-polarity protection. The Type setting turns it into a rectifier or a zener.',
+  defaults: { ...diode.defaults, kind: 'schottky' },
+};

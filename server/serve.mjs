@@ -2,17 +2,21 @@
 //   PORT          port to listen on (default 8080)
 //   MAX_COMPILES  sketches compiled at once; further requests wait (default 2)
 //   COMPILE_TIMEOUT_MS  longest one build may run before it is killed (default 20000)
+//   ESPHOME_BRIDGE=1    let a Home Assistant on the network reach simulated ESPHome boards (ports 6053 and up).
+//                       For a server only you use: every visitor's devices would share those ports.
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileMiddleware, warmUp } from './compile.mjs';
+import { esphomeMiddleware } from './esphome.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const port = Number(process.env.PORT) || 8080;
 const maxCompiles = Math.max(1, Number(process.env.MAX_COMPILES) || 2);
 const MAX_WAITING = 20;
+const esphome = process.env.ESPHOME_BRIDGE === '1' ? esphomeMiddleware() : null;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -81,6 +85,8 @@ const server = createServer(async (req, res) => {
       res.end(ok ? 'ok' : 'warming up');
     } else if (path === '/api/compile' && req.method === 'POST') {
       compile(req, res);
+    } else if (esphome && path.startsWith('/api/esphome/')) {
+      esphome(req, res, () => res.writeHead(404).end());
     } else if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
     } else if (!(await sendFile(req, res, path === '/' ? '/index.html' : path))) {

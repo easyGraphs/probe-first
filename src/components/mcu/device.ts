@@ -17,6 +17,8 @@ export interface McuConfig {
   rPull: number;
   /** What the chip itself draws while running, apart from its pin loads. */
   supply: { amps: number; volts: number };
+  /** The part's param that holds the firmware text. Defaults to `hex`. */
+  firmwareParam?: string;
   /** Decodes the stored firmware text into a program image. Throws if it is not valid for this chip. */
   loadFirmware(text: string): Uint8Array;
   createCore(program: Uint8Array, serialOut: (byte: number) => void): McuCore;
@@ -60,7 +62,7 @@ export class McuDevice implements SimDevice {
   private status: string | null = 'No power';
 
   constructor(private ctx: DeviceContext, private config: McuConfig) {
-    this.firmware = ctx.part.params.hex || '';
+    this.firmware = ctx.part.params[config.firmwareParam ?? 'hex'] || '';
     this.program = decode(config, this.firmware);
     this.nVcc = ctx.node(config.vcc);
     this.nGnd = ctx.node(config.gnd);

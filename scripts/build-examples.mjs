@@ -9,6 +9,7 @@ try {
   const { EXAMPLES } = await vite.ssrLoadModule('/src/examples.ts');
   const out = {};
   for (const ex of EXAMPLES) {
+    if (!ex.sketch) continue; // nothing to compile, e.g. a board configured with ESPHome YAML
     process.stdout.write(`compiling ${ex.id}… `);
     out[ex.id] = await compileSketch(ex.sketch, ex.chip);
     console.log('ok');
