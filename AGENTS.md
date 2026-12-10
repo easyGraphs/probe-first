@@ -26,7 +26,8 @@ All three checks must pass before a change is done; CI runs the same three.
   current or pin level.
 - `src/sim/contract.test.ts` runs generic checks on every registered component and example. Do not add
   exceptions to it for a part that fails; fix the part.
-- The MCP endpoint that lets an agent drive the editor is `src/agent/` and `server/mcp.mjs`; how to connect
+- The MCP endpoint that lets an agent drive the editor is `src/agent/` and `server/mcp.mjs`, put on the dev
+  and the production server by `server/agent.mjs`; how to connect
   to it and what its tools do is in [docs/agents.md](docs/agents.md). A new or changed tool is described
   there and in `TOOLS` in `server/mcp.mjs`.
 - `server/compile.mjs` compiles untrusted sketches. Changes to `checkSketch` or the request checks need a

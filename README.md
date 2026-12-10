@@ -50,6 +50,9 @@ working circuit for most of them. If the part you need is missing, you can
 
 ## Running
 
+The quickest way is the ready-built [Docker image](#docker), which brings its own compilers. From the
+source:
+
 ```sh
 npm install
 npm run dev        # editor + compile service on http://localhost:5173
@@ -112,22 +115,32 @@ The bridge is `server/esphome.mjs`; the board's behaviour is in `src/components/
 
 ### Agents (MCP)
 
-`npm run dev` also serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at
-`http://localhost:5173/mcp`, where an AI agent can build a circuit, write its firmware, run it and measure
-it: in the editor tab you have open, while you watch and edit beside it, or on its own with no browser.
+An editor running on your own machine also serves a [Model Context Protocol](https://modelcontextprotocol.io)
+endpoint, where an AI agent can build a circuit, write its firmware, run it and measure it: in the editor
+tab you have open, while you watch and edit beside it, or on its own with no browser.
 
-1. Add the endpoint to your agent. For Claude Code:
+The endpoint is the editor's own address with `/mcp` added, on the same port. Which port depends on how
+you started the editor, and there is no second port to open or publish:
+
+| Started with | Editor | Endpoint for the agent |
+| --- | --- | --- |
+| [Docker](#docker) | http://localhost:8080 | `http://localhost:8080/mcp` |
+| `npm run dev` | http://localhost:5173 | `http://localhost:5173/mcp` |
+| `npm run build`, then `npm start` | http://localhost:8080 | `http://localhost:8080/mcp` |
+
+1. Add the endpoint to your agent, with the address from the table. For Claude Code and Docker:
 
    ```sh
-   claude mcp add --transport http probe-first http://localhost:5173/mcp
+   claude mcp add --transport http probe-first http://localhost:8080/mcp
    ```
 
-2. Press **Connect an agent** in the editor's toolbar, so the agent works on the circuit in that tab.
+2. Open the editor and press **Connect an agent** in its toolbar, so the agent works on the circuit in
+   that tab.
 3. Ask for something: "add an LED with a resistor to pin D7, blink it and tell me the LED current".
 
-The endpoint answers only the machine it runs on and needs no key. The [Docker image](#docker) has it too,
-on port 8080. Other clients, the tools, what the agent can and cannot check, and what to do when
-it does not connect are in [docs/agents.md](docs/agents.md).
+The endpoint answers only the machine it runs on and needs no key. The hosted demo does not have it. Other
+clients, the tools, what the agent can and cannot check, and what to do when it does not connect are in
+[docs/agents.md](docs/agents.md).
 
 ## Layout
 
@@ -233,8 +246,12 @@ docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/easygraphs/probe-first      # htt
 `127.0.0.1:` keeps the port to your own machine. Leave it in unless you mean to share the editor with
 others, and then read [Hosting it for other people](#hosting-it-for-other-people) first.
 
-`ghcr.io/easygraphs/probe-first:0.1.0` pins a version; without a tag you get the latest release. To build
-it from the source instead:
+The editor, the compile service and the [agent endpoint](#agents-mcp) (`http://localhost:8080/mcp`) are all
+on that one port.
+
+`ghcr.io/easygraphs/probe-first:0.1.1` pins a version; without a tag you get the latest release. Docker
+keeps the image it downloaded first, so run `docker pull ghcr.io/easygraphs/probe-first` to move to a
+newer release. To build it from the source instead:
 
 ```bash
 docker build -t probe-first .
@@ -247,7 +264,7 @@ the root filesystem can be read-only. The server keeps no state and is configure
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PORT` | `8080` | Port for the app, `POST /api/compile`, `/healthz` and `/readyz` |
+| `PORT` | `8080` | Port for the app, `POST /api/compile`, `/mcp`, `/healthz` and `/readyz` |
 | `MAX_COMPILES` | `2` | Sketches compiled at once; up to 20 more wait, then the answer is 503 |
 | `COMPILE_TIMEOUT_MS` | `20000` | Longest one build may run before it is killed |
 | `AGENT_ENDPOINT` | `container` in the image, `local` for `npm start` | The [MCP endpoint](#agents-mcp) at `/mcp` and the editor's "Connect an agent". `local`: callers on this machine, told by their address. `container`: callers that name the server `localhost`, because inside a container the address tells nothing. `off`: no endpoint |

@@ -9,31 +9,42 @@ does not offer it.
 
 ## Connecting
 
-1. Start the editor on your machine and leave it running. Either from the source:
+1. Start the editor on your machine and leave it running. With Docker:
+
+   ```sh
+   docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/easygraphs/probe-first
+   ```
+
+   Or from the source:
 
    ```sh
    npm install
    npm run dev
    ```
 
-   The endpoint is then `http://localhost:5173/mcp`. Or from the Docker image:
+   The endpoint is the editor's own address with `/mcp` added. It is on the same port as the editor, so
+   there is no second port to open or publish, and the port depends on how you started it:
 
-   ```sh
-   docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/easygraphs/probe-first
-   ```
+   | Started with | Editor | Endpoint for the agent |
+   | --- | --- | --- |
+   | Docker | http://localhost:8080 | `http://localhost:8080/mcp` |
+   | `npm run dev` | http://localhost:5173 | `http://localhost:5173/mcp` |
+   | `npm run build`, then `npm start` | http://localhost:8080 | `http://localhost:8080/mcp` |
 
-   The endpoint is then `http://localhost:8080/mcp`; use that address, with `localhost` in it, in the next
-   step. Either way it answers only programs on the same machine, and needs no key.
+   Write the address with `localhost` in it, as here. It answers only programs on the same machine, and
+   needs no key.
 
-2. Add it to your agent.
+2. Add the endpoint to your agent. The examples use Docker's address; for `npm run dev` put `5173` in
+   place of `8080`.
 
    **Claude Code**, in the folder you work in:
 
    ```sh
-   claude mcp add --transport http probe-first http://localhost:5173/mcp
+   claude mcp add --transport http probe-first http://localhost:8080/mcp
    ```
 
    In a session that was already open, run `/mcp` and reconnect `probe-first`, or start a new session.
+   To change the address later, remove the entry first: `claude mcp remove probe-first`.
 
    **Claude Desktop** starts local programs only, so it needs a bridge to an HTTP endpoint. In
    `claude_desktop_config.json` (Settings, Developer, Edit Config), inside `mcpServers`:
@@ -41,20 +52,21 @@ does not offer it.
    ```json
    "probe-first": {
      "command": "npx",
-     "args": ["-y", "mcp-remote", "http://localhost:5173/mcp", "--transport", "http-only"]
+     "args": ["-y", "mcp-remote", "http://localhost:8080/mcp", "--transport", "http-only"]
    }
    ```
 
    Restart Claude Desktop afterwards. This route has not been tested with Probe First.
 
-   **Other clients.** Any client that supports MCP over "streamable HTTP" takes the URL above; how it is
-   entered differs per client. Only Claude Code has been tested. The endpoint answers each request with
+   **Other clients.** Any client that supports MCP over "streamable HTTP" takes the address above; how it
+   is entered differs per client. Only Claude Code has been tested. The endpoint answers each request with
    plain JSON and does not open a stream of its own, so a client that only speaks the older SSE transport
    will not connect.
 
-3. Open the editor (http://localhost:5173, or http://localhost:8080 for Docker) and press **Connect an agent** in the toolbar. The button reads "Waiting for
-   an agent" until the agent's first call, and "Agent: …" with the tool's name while it works. Without this
-   step the agent still works, on a circuit of its own that the server holds in memory and nobody sees.
+3. Open the editor at its address from the table and press **Connect an agent** in the toolbar. The button
+   reads "Waiting for an agent" until the agent's first call, and "Agent: …" with the tool's name while it
+   works. Its tooltip shows the endpoint's address for this editor. Without this step the agent still
+   works, on a circuit of its own that the server holds in memory and nobody sees.
 
 4. Ask for something:
 
@@ -106,15 +118,18 @@ list is a hint and not a proof.
 
 ## When it does not connect
 
-- **Connection refused.** The dev server is not running, or runs on another port: Vite picks the next free
-  one when 5173 is taken and prints the address it chose.
+- **Connection refused.** The editor is not running, or the agent has the wrong port. The endpoint is
+  always on the port the editor page itself is on: 8080 for Docker and `npm start`, 5173 for `npm run dev`
+  (Vite picks the next free one when 5173 is taken and prints the address it chose). An agent set up for
+  one does not find the other.
 - **No "Connect an agent" button.** The server does not offer the link: the hosted site, a server started
   with `AGENT_ENDPOINT=off`, or `npm start` without `npm run build` before it.
 - **Refused with 403 in Docker.** The server was called under a name other than `localhost` or `127.0.0.1`,
   for example the machine's network name. Inside a container the caller's address tells nothing, so the
   endpoint goes by that name.
-- **The agent says the circuit is empty, or is not yours.** No tab is connected. Reloading the page or
-  restarting the dev server drops the link; press the button again.
+- **The agent says the circuit is empty, or is not yours.** No tab is connected, or the tab belongs to
+  another server than the one the agent talks to (the Docker one and the `npm run dev` one are separate).
+  Reloading the page or restarting the server drops the link; press the button again.
 - **The agent has no Probe First tools.** The server was added after the session started: reconnect it, or
   start a new session.
 - **A request from another machine or from a page of another site is refused.** This is intended.
