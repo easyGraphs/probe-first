@@ -83,7 +83,7 @@ export function AgentLink() {
           title={
             shown.state === 'working'
               ? 'An agent on this computer is editing and running this circuit. Click to disconnect.'
-              : 'This tab is open to an agent, but none has called yet. Add http://localhost:5173/mcp to your agent as an MCP server. Click to close.'
+              : `This tab is open to an agent, but none has called yet. Add ${location.origin}/mcp to your agent as an MCP server. Click to close.`
           }
         >
           <i /> {shown.state === 'working' ? `Agent: ${shown.tool.replace('_', ' ')}` : 'Waiting for an agent'}
